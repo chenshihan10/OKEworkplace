@@ -21,7 +21,8 @@ _cache = {}  # path -> (checked_ts, ok, detail)
 def data_dir() -> str:
     """与 db_store 保持一致的目录解析（不实例化 SignalDB，避免自检时建表）。"""
     if getattr(sys, "frozen", False):
-        return os.path.dirname(sys.executable)
+        from app.core.paths import DATA_DIR
+        return str(DATA_DIR)
     return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data")
 
 

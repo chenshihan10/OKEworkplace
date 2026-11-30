@@ -23,8 +23,8 @@ from app.services.prediction_context import prediction_context_service
 
 # 持久化文件路径
 if getattr(sys, 'frozen', False):
-    _exe_dir = Path(sys.executable).resolve().parent
-    WATCHLIST_FILE = _exe_dir / "watchlist.json"
+    from app.core.paths import DATA_DIR
+    WATCHLIST_FILE = DATA_DIR / "watchlist.json"
 else:
     WATCHLIST_FILE = Path(__file__).resolve().parent.parent.parent / "watchlist.json"
 

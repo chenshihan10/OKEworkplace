@@ -37,6 +37,7 @@ if str(_backend_dir) not in sys.path:
     sys.path.insert(0, str(_backend_dir))
 
 from app.core.config import APP_VERSION
+from app.core.paths import DATA_DIR, migrate_legacy_data
 
 APP_TITLE = f"OKEworkplace v{APP_VERSION} - 交易分析终端"
 # 开发模式给页面带 dev=1 参数，前端据此启用文件变更自动刷新；打包版不带，零开销
@@ -55,16 +56,16 @@ def _page_query() -> str:
     parts = [p for p in (_DEV_QUERY, "token=" + urllib.parse.quote(LOCAL_TOKEN)) if p]
     return "?" + "&".join(parts)
 
-# 错误日志文件（用于诊断无法启动的问题）
-_LOG_DIR = _backend_dir if not getattr(sys, 'frozen', False) else Path.cwd()
+# 启动诊断日志：开发态放 backend；打包态放运行数据目录，安装目录保持干净
+_LOG_DIR = _backend_dir if not getattr(sys, 'frozen', False) else DATA_DIR
 _STARTUP_LOG = _LOG_DIR / "startup_error.log"
 
 HOST = "127.0.0.1"
 PORT = 8000
 BASE_URL = f"http://{HOST}:{PORT}"
 
-# 应用日志：固定放在程序目录/logs 下，按天轮转
-_APP_LOG_DIR = _LOG_DIR / "logs"
+# 应用日志：开发态放 backend/logs；打包态放 %LOCALAPPDATA%\OKEworkplace\data\logs
+_APP_LOG_DIR = (_backend_dir if not getattr(sys, 'frozen', False) else DATA_DIR) / "logs"
 _APP_LOG_FILE = _APP_LOG_DIR / "app.log"
 _MUTEX_HANDLE = None
 
@@ -181,6 +182,7 @@ def _write_startup_log(port):
         with open(_LOG_DIR / "startup.log", "w", encoding="utf-8") as f:
             f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] OKEworkplace v{APP_VERSION} 启动\n")
             f.write(f"  监听端口: {port}\n")
+            f.write(f"  运行数据: {DATA_DIR}\n")
             f.write(f"  网络出口: {exit_text}\n")
     except Exception:
         pass
@@ -448,7 +450,16 @@ if __name__ == "__main__":
         signal.signal(signal.SIGINT, signal_handler)
         signal.signal(signal.SIGTERM, signal_handler)
 
+    migration = migrate_legacy_data()
     _setup_logging()
+    if migration["files"] or migration["dirs"]:
+        logging.getLogger(__name__).info(
+            "运行数据已迁移：%s -> %s（文件 %d 项，目录 %s）",
+            migration["from"][0] if migration["from"] else "旧目录",
+            DATA_DIR,
+            len(migration["files"]),
+            "、".join(migration["dirs"]) or "无",
+        )
 
     # 单实例：已有进程在跑时聚焦原窗口并退出，避免两个进程写同一个数据库
     if not _acquire_single_instance():

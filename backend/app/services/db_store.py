@@ -18,7 +18,8 @@ class SignalDB:
     def __init__(self, db_dir: str = None):
         if db_dir is None:
             if getattr(sys, 'frozen', False):
-                db_dir = os.path.dirname(sys.executable)
+                from app.core.paths import DATA_DIR
+                db_dir = str(DATA_DIR)
             else:
                 db_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'data')
         os.makedirs(db_dir, exist_ok=True)

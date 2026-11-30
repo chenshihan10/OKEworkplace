@@ -12,7 +12,8 @@ from typing import Dict, List, Optional
 
 def _db_dir() -> str:
     if getattr(sys, 'frozen', False):
-        return os.path.dirname(sys.executable)
+        from app.core.paths import DATA_DIR
+        return str(DATA_DIR)
     return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'data')
 
 
