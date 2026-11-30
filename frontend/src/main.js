@@ -539,6 +539,41 @@ function initStickyHeader() {
 }
 
 // 初始化
+/** 诊断包导出：日志 + 环境/配置摘要，后端已脱敏；保留最近 10 份 */
+function initDiagnosticsExport() {
+  const btn = document.querySelector('[data-diagnostics-export]');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const original = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '导出中…';
+    try {
+      const headers = {};
+      if (window.__OKE_TOKEN) headers['x-oke-token'] = window.__OKE_TOKEN;
+      const res = await fetch('/api/v3/diagnostics/export', { headers, cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const disposition = res.headers.get('content-disposition') || '';
+      const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+      const name = match ? decodeURIComponent(match[1]) : 'oke_diagnostics.zip';
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('诊断包已导出（已自动去除密钥）');
+    } catch (error) {
+      showToast(`诊断包导出失败：${error.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = original;
+    }
+  });
+}
+
 function init() {
   initStickyHeader();
   // 初始化订单模块
@@ -586,6 +621,7 @@ function init() {
   window.__okeInitAccountTab = initAccountTab;
   // API 授权：首次启动打开「连接交易所」，之后由顶栏「授权管理」进入
   initCredentials();
+  initDiagnosticsExport();
   
   // 添加呼吸动画
   const style = document.createElement('style');

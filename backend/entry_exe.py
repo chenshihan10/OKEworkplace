@@ -90,15 +90,10 @@ def _setup_logging() -> None:
         logging.getLogger("apscheduler").setLevel(logging.WARNING)
         logging.getLogger("urllib3").setLevel(logging.WARNING)
 
-        def _hook(exc_type, exc, tb):
-            root.error("未捕获异常", exc_info=(exc_type, exc, tb))
-            sys.__excepthook__(exc_type, exc, tb)
-
-        sys.excepthook = _hook
-        threading.excepthook = lambda args: root.error(
-            "线程未捕获异常",
-            exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
-        )
+        # 未捕获异常：写入独立 crash.log（含版本/系统信息），同时保留 app.log
+        from app.core.diagnostics import install_crash_handlers, log_environment_snapshot
+        install_crash_handlers(root)
+        log_environment_snapshot(root)
     except Exception:
         pass
 

@@ -32,6 +32,15 @@ class SecretRedactFilter(logging.Filter):
         except Exception:  # noqa: BLE001
             return True
         original = message
+        message = self.redact(message)
+        if message != original:
+            record.msg = message
+            record.args = ()
+        return True
+
+    def redact(self, text: str) -> str:
+        """对任意文本做与日志一致的脱敏（诊断包、crash.log 复用）。"""
+        message = text
         for secret in self._secrets:
             if secret in message:
                 message = message.replace(secret, _mask(secret))
@@ -41,10 +50,12 @@ class SecretRedactFilter(logging.Filter):
                     return match.group(1) + match.group(2) + "****" + match.group(3)
                 return match.group(1) + _mask(match.group(2))
             message = pattern.sub(_replace, message)
-        if message != original:
-            record.msg = message
-            record.args = ()
-        return True
+        return message
 
 
 redact_filter = SecretRedactFilter()
+
+
+def redact_text(text: str) -> str:
+    """模块级脱敏入口，供诊断包等非日志路径使用。"""
+    return redact_filter.redact(text)

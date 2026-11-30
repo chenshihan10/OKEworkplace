@@ -14,7 +14,7 @@ from app.core.config import APP_VERSION
 from app.core.scheduler import start_scheduler, stop_scheduler
 from app.routes import (
     coins, monitor, network, analysis, orders, predictions, risk, mtf, orderflow, account,
-    credentials,
+    credentials, diagnostics,
 )
 from app.shutdown import shutdown_event
 
@@ -85,6 +85,7 @@ app.include_router(mtf.router, prefix="", tags=["mtf"])
 app.include_router(orderflow.router, prefix="", tags=["orderflow"])
 app.include_router(account.router, prefix="", tags=["account"])
 app.include_router(credentials.router, prefix="", tags=["credentials"])
+app.include_router(diagnostics.router, prefix="", tags=["diagnostics"])
 app.include_router(predictions.router, prefix="/api", tags=["predictions"])
 
 
