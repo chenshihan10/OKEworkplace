@@ -66,8 +66,10 @@ class SignalDB:
                 official_oi INTEGER,
                 shadow_oi INTEGER,
                 oi_change_pct REAL,
+                score_version INTEGER DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             )''')
+            self._migrate_shadow_scores(conn)
             conn.execute('''CREATE TABLE IF NOT EXISTS analysis_snapshots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 symbol TEXT NOT NULL,
@@ -175,6 +177,15 @@ class SignalDB:
                 payload_z BLOB NOT NULL
             )''')
             self._create_indexes(conn)
+
+    @staticmethod
+    def _migrate_shadow_scores(conn):
+        """影子评分版本迁移：只补列，旧记录默认标为 v1，不回填/不重算。"""
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(shadow_scores)")}
+        if "score_version" not in cols:
+            conn.execute(
+                "ALTER TABLE shadow_scores ADD COLUMN score_version INTEGER DEFAULT 1"
+            )
 
     @staticmethod
     def _migrate_predictions(conn):
@@ -403,12 +414,13 @@ class SignalDB:
         with self._connect() as conn:
             cursor = conn.execute(
                 '''INSERT INTO shadow_scores (symbol, timeframe, direction,
-                   official_score, shadow_score, official_oi, shadow_oi, oi_change_pct)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+                   official_score, shadow_score, official_oi, shadow_oi,
+                   oi_change_pct, score_version)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                 (symbol, timeframe, snapshot.get('direction'),
                  snapshot.get('official_score'), snapshot.get('shadow_score'),
                  snapshot.get('official_oi_score'), snapshot.get('shadow_oi_score'),
-                 float(oi_change_pct or 0))
+                 float(oi_change_pct or 0), int(snapshot.get('score_version', 1)))
             )
             return cursor.lastrowid
 

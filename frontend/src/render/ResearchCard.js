@@ -104,13 +104,25 @@ function sectionSymbols(d) {
 function sectionShadow(d) {
   const s = d.shadow || {};
   if (!s.rows) return card('影子评分 vs 正式评分', `<div style="color:${C.sub};font-size:0.8rem;">暂无影子记录</div>`);
+  const versions = Object.entries(s.versions || {})
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([ver, v]) => [
+      `v${ver}`, v.rows, n(v.avg_official_score, 2), n(v.avg_shadow_score, 2),
+      n(v.avg_gap, 2), n(v.gap_std, 2), n(v.zero_oi_change_share_pct, 1, '%'),
+      `${String(v.first_at || '').slice(0, 16)} ~ ${String(v.last_at || '').slice(0, 16)}`,
+    ]);
+  const verTable = versions.length
+    ? table(['版本', '记录', '正式均分', '影子均分', '平均差', '差值σ', '零OI占比', '时间范围'], versions)
+    : '';
   const body = `<div style="font-size:0.8rem;color:${C.text};line-height:1.8;">
       记录 ${s.rows} 条　正式均分 ${n(s.avg_official_score, 2)}　影子均分 ${n(s.avg_shadow_score, 2)}<br>
       平均差 ${n(s.avg_gap, 2)}　差值标准差 ${n(s.gap_std, 2)}　区间 [${n(s.gap_range && s.gap_range[0], 1)}, ${n(s.gap_range && s.gap_range[1], 1)}]<br>
       OI 变化不可用占比 ${n(s.zero_oi_change_share_pct, 1, '%')}
+      ${s.version_filter != null ? `　当前过滤：v${s.version_filter}` : ''}
     </div>
+    ${verTable}
     <div style="font-size:0.7rem;color:${C.sub};margin-top:0.35rem;">${s.note || ''}</div>`;
-  return card('影子评分 vs 正式评分（OI 输入已对齐口径）', body);
+  return card('影子评分 vs 正式评分（按版本）', body);
 }
 
 function sectionMonitor(d) {

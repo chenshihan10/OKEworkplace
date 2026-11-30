@@ -39,6 +39,7 @@ def test_snapshot_does_not_mutate_official():
     assert snap["official_oi_score"] == 2
     assert snap["shadow_oi_score"] == 6
     assert snap["shadow_score"] == 47
+    assert snap["score_version"] == 2
 
 
 def test_shadow_persist_throttled():
@@ -53,6 +54,36 @@ def test_shadow_persist_throttled():
         second = db.save_shadow_score("BTC-USDT", "15m", snap, 0.3)
         assert first is not None
         assert second is None  # 5 分钟节流
+
+
+def test_shadow_records_are_versioned_and_grouped(tmp_path):
+    from app.services.db_store import SignalDB
+    from app.services.performance_quality import PerformanceQuality
+
+    db = SignalDB(str(tmp_path / "data"))
+    # 旧记录：直接插入且不写 score_version，迁移默认值应为 1
+    with db._connect() as conn:
+        conn.execute(
+            "INSERT INTO shadow_scores (symbol, timeframe, direction, official_score, "
+            "shadow_score, official_oi, shadow_oi, oi_change_pct) "
+            "VALUES ('BTC-USDT', '15m', 'LONG', 40, 36, 7, 3, 0.2)"
+        )
+    analysis = SimpleNamespace(score=50, direction="LONG", components={"oi": 7})
+    snap = shadow_snapshot(analysis, 2.0)
+    db.save_shadow_score("ETH-USDT", "15m", snap, 2.0, min_interval_seconds=0)
+
+    service = PerformanceQuality()
+    service._db = db
+    stats = service._shadow_stats()
+    assert set(stats["versions"]) == {"1", "2"}
+    assert stats["versions"]["1"]["rows"] == 1
+    assert stats["versions"]["2"]["rows"] == 1
+    assert set(stats["versions"]["1"]) >= {"avg_gap", "gap_std", "first_at", "last_at"}
+
+    only_new = service._shadow_stats(version=2)
+    assert only_new["rows"] == 1
+    assert only_new["version_filter"] == 2
+    assert only_new["versions"]["1"]["rows"] == 1  # 分组信息始终给全量
 
 
 if __name__ == "__main__":

@@ -79,9 +79,9 @@ class PerformanceQuality:
     def __init__(self) -> None:
         self._db = SignalDB()
 
-    def overview(self, schema: Optional[int] = 2) -> Dict:
-        """schema=2（默认）只看新口径（资金费率分位 + 仓位参数）；
-        schema=1 只看旧口径；None 表示不过滤（用于核对新旧差异）。"""
+    def overview(self, schema: Optional[int] = 2,
+                 shadow_version: Optional[int] = None) -> Dict:
+        """schema 过滤预测口径；shadow_version 过滤影子评分版本（None 为全量）。"""
         cost_pct = 2 * (settings.verify_fee_rate + settings.verify_slippage_rate) * 100
         with self._db._connect() as conn:  # noqa: SLF001  只读查询
             conn.row_factory = None
@@ -149,7 +149,7 @@ class PerformanceQuality:
             "by_horizon": by_horizon,
             "by_symbol": by_symbol,
             "by_class": classes,
-            "shadow": self._shadow_stats(),
+            "shadow": self._shadow_stats(shadow_version),
             "monitor": self._monitor_stats(),
             "definition": {
                 "win_rate": "WIN / 已回验（含 FLAT 分母）",
@@ -163,41 +163,69 @@ class PerformanceQuality:
             },
         }
 
-    def _shadow_stats(self) -> Dict:
+    def _shadow_stats(self, version: Optional[int] = None) -> Dict:
+        """影子评分统计，按 score_version 分组；version 只影响顶层聚合，versions 始终给全量分组。
+
+        说明：影子记录当前没有与预测结果关联，因此这里的“表现”指影子与正式评分的
+        差值分布（含方差、零 OI 占比、时间范围），不是胜率。
+        """
         with self._db._connect() as conn:  # noqa: SLF001
             conn.row_factory = None
             raw = list(conn.execute(
                 "SELECT symbol, official_score, shadow_score, official_oi, shadow_oi, "
-                "oi_change_pct, created_at FROM shadow_scores"
+                "oi_change_pct, created_at, COALESCE(score_version, 1) "
+                "FROM shadow_scores"
             ))
         if not raw:
-            return {"rows": 0}
+            return {"rows": 0, "version_filter": version, "versions": {}}
         cols = ("symbol", "official_score", "shadow_score", "official_oi", "shadow_oi",
-                "oi_change_pct", "created_at")
+                "oi_change_pct", "created_at", "score_version")
         data = [dict(zip(cols, r)) for r in raw]
-        gaps = [(d["shadow_score"] or 0) - (d["official_score"] or 0) for d in data]
-        oi_gaps = [(d["shadow_oi"] or 0) - (d["official_oi"] or 0) for d in data]
-        mean_gap = sum(gaps) / len(gaps)
-        mean_oi_gap = sum(oi_gaps) / len(oi_gaps)
-        zero_change = sum(1 for d in data if not d["oi_change_pct"])
-        by_symbol = {}
-        for d in data:
-            by_symbol.setdefault(d["symbol"], []).append(
-                (d["shadow_score"] or 0) - (d["official_score"] or 0))
-        return {
-            "rows": len(data),
-            "avg_official_score": round(sum(d["official_score"] or 0 for d in data) / len(data), 2),
-            "avg_shadow_score": round(sum(d["shadow_score"] or 0 for d in data) / len(data), 2),
-            "avg_gap": round(mean_gap, 2),
-            "avg_oi_gap": round(mean_oi_gap, 2),
-            "gap_std": round((sum((g - mean_gap) ** 2 for g in gaps) / len(gaps)) ** 0.5, 2),
-            "gap_range": [min(gaps), max(gaps)],
-            "zero_oi_change_share_pct": round(zero_change / len(data) * 100, 2),
-            "by_symbol": {
-                s: round(sum(v) / len(v), 2) for s, v in sorted(by_symbol.items())
-            },
-            "note": "修复后 OI 变化不可用时影子与正式持平；仅在 OI 有变化时产生方向性差异",
-        }
+
+        def aggregate(rows: List[dict]) -> Dict:
+            if not rows:
+                return {"rows": 0}
+            gaps = [(d["shadow_score"] or 0) - (d["official_score"] or 0) for d in rows]
+            oi_gaps = [(d["shadow_oi"] or 0) - (d["official_oi"] or 0) for d in rows]
+            mean_gap = sum(gaps) / len(gaps)
+            zero_change = sum(1 for d in rows if not d["oi_change_pct"])
+            by_symbol = {}
+            for d in rows:
+                by_symbol.setdefault(d["symbol"], []).append(
+                    (d["shadow_score"] or 0) - (d["official_score"] or 0))
+            return {
+                "rows": len(rows),
+                "avg_official_score": round(
+                    sum(d["official_score"] or 0 for d in rows) / len(rows), 2),
+                "avg_shadow_score": round(
+                    sum(d["shadow_score"] or 0 for d in rows) / len(rows), 2),
+                "avg_gap": round(mean_gap, 2),
+                "avg_oi_gap": round(sum(oi_gaps) / len(oi_gaps), 2),
+                "gap_std": round(
+                    (sum((g - mean_gap) ** 2 for g in gaps) / len(gaps)) ** 0.5, 2),
+                "gap_range": [min(gaps), max(gaps)],
+                "zero_oi_change_share_pct": round(zero_change / len(rows) * 100, 2),
+                "first_at": min(d["created_at"] for d in rows),
+                "last_at": max(d["created_at"] for d in rows),
+                "by_symbol": {
+                    s: round(sum(v) / len(v), 2) for s, v in sorted(by_symbol.items())
+                },
+            }
+
+        versions = {}
+        for ver in sorted({d["score_version"] for d in data}):
+            versions[str(ver)] = aggregate([d for d in data if d["score_version"] == ver])
+
+        filtered = data if version is None else [
+            d for d in data if d["score_version"] == version]
+        result = aggregate(filtered)
+        result["version_filter"] = version
+        result["versions"] = versions
+        result["note"] = (
+            "v1 为旧 OI 口径（变化不可用时固定低分），v2 起 OI 对齐正式分项；"
+            "影子暂未与预测结果关联，表现只体现与正式分的差值分布"
+        )
+        return result
 
     def _monitor_stats(self) -> Dict:
         now = datetime.now(timezone.utc)
@@ -332,8 +360,9 @@ def _direction_snapshot() -> list:
 performance_quality = PerformanceQuality()
 
 
-def performance_quality_overview(schema: Optional[int] = 2) -> Dict:
-    return performance_quality.overview(schema=schema)
+def performance_quality_overview(schema: Optional[int] = 2,
+                                 shadow_version: Optional[int] = None) -> Dict:
+    return performance_quality.overview(schema=schema, shadow_version=shadow_version)
 
 
 def performance_trend_view(days: int = 14, horizon: Optional[str] = None,

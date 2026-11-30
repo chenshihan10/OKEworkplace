@@ -13,6 +13,12 @@
 """
 from typing import Dict
 
+# 影子评分参数版本，与 prediction_features.schema_version 同一套版本号：
+#   1 = 旧口径（OI 输入缺失导致影子长期低 5~6 分；funding 恒 7）
+#   2 = OI 口径对齐 + 正式评分 v2.5.2（资金费率分位、总分参考指数）
+# 以后影子公式或正式评分口径再变，继续 bump，历史行保持原版本。
+SHADOW_SCORE_VERSION = 2
+
 
 def shadow_oi_score(direction: str, oi_change_pct: float, official_oi: int = 0) -> int:
     """以正式 OI 分项为基准、按变化强度加减的影子 OI 分（0-20）。
@@ -38,6 +44,7 @@ def shadow_snapshot(analysis, oi_change_pct: float) -> Dict:
     shadow_oi = shadow_oi_score(analysis.direction, oi_change_pct, official_oi)
     shadow_total = int(analysis.score or 0) - official_oi + shadow_oi
     return {
+        "score_version": SHADOW_SCORE_VERSION,
         "official_score": int(analysis.score or 0),
         "shadow_score": max(0, min(100, shadow_total)),
         "official_oi_score": official_oi,
