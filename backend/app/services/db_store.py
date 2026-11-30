@@ -11,6 +11,13 @@ from dataclasses import asdict
 from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional
 
+from app.core.sqlite_migrations import begin_migrations, finish_migrations
+
+# 迁移台账：新增结构变更时在末尾追加一项，版本号不可复用
+_MIGRATION_STEPS = (
+    ("20261130_001_baseline", "初始表结构与增量列"),
+)
+
 
 class SignalDB:
     """SQLite 信号持久化存储"""
@@ -27,6 +34,7 @@ class SignalDB:
         # 每个币种最近一次“已落库”的判断指纹与快照时间（进程内，重启后首条会重写）
         self._signal_state: Dict[str, dict] = {}
         self._shadow_last: Dict[str, float] = {}
+        self._last_backup: Optional[str] = None
         self._init_db()
 
     def _connect(self, timeout: float = 10) -> sqlite3.Connection:
@@ -37,8 +45,21 @@ class SignalDB:
         return conn
 
     def _init_db(self):
+        try:
+            self._init_db_inner()
+        except Exception as exc:
+            backup = self._last_backup or "未生成"
+            raise RuntimeError(
+                f"数据库初始化/迁移失败：{exc}；迁移前备份：{backup}；"
+                "恢复步骤见 docs/handover/数据库迁移与回滚.md"
+            ) from exc
+
+    def _init_db_inner(self):
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
+            pending, self._last_backup = begin_migrations(
+                conn, self.db_path, _MIGRATION_STEPS, prefix="signals"
+            )
             conn.execute('''CREATE TABLE IF NOT EXISTS signals (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 symbol TEXT NOT NULL,
@@ -178,6 +199,8 @@ class SignalDB:
                 payload_z BLOB NOT NULL
             )''')
             self._create_indexes(conn)
+            finish_migrations(conn, pending)
+            self._repair_prediction_status(conn)
 
     @staticmethod
     def _migrate_shadow_scores(conn):
@@ -202,25 +225,26 @@ class SignalDB:
         for name, ddl in additions.items():
             if name not in cols:
                 conn.execute(f"ALTER TABLE predictions ADD COLUMN {name} {ddl}")
+        # 历史记录的状态回填放在 _repair_prediction_status，每次启动幂等执行
+
+    @staticmethod
+    def _migrate_prediction_results(conn):
+        """回验口径版本迁移：仅新增列，不回算任何历史数值。"""
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(prediction_results)")}
+        if "verify_version" not in cols:
+            conn.execute(
+                "ALTER TABLE prediction_results ADD COLUMN verify_version INTEGER DEFAULT 1"
+            )
+
+    @staticmethod
+    def _repair_prediction_status(conn):
+        """幂等状态修复：迁移前写入的历史记录标记为不可回验，并回填 pending。"""
         # 迁移前写入的历史记录没有 timeframe/price_type，不回填猜测值，直接标记不可回验
         conn.execute(
             "UPDATE predictions SET verifiable = 0, "
             "verify_note = COALESCE(verify_note, '历史记录缺少 timeframe/price_type/strategy_version，未回填，标记为不可回验') "
             "WHERE timeframe IS NULL"
         )
-
-    @staticmethod
-    def _migrate_prediction_results(conn):
-        """回验口径版本迁移：仅新增列并回填状态，不回算任何历史数值。
-
-        状态回填做成幂等（每次启动都跑两条只改 pending 的 UPDATE），
-        这样迁移之后、升级之前由旧版本写入的结果也不会一直停在 pending。
-        """
-        cols = {row[1] for row in conn.execute("PRAGMA table_info(prediction_results)")}
-        if "verify_version" not in cols:
-            conn.execute(
-                "ALTER TABLE prediction_results ADD COLUMN verify_version INTEGER DEFAULT 1"
-            )
         # 历史 verify_status 一直停留在 pending，这里按已有结果回填（不改动结果本身）
         conn.execute(
             """UPDATE predictions SET verify_status = 'verified'

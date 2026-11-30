@@ -9,6 +9,13 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
+from app.core.sqlite_migrations import begin_migrations, finish_migrations
+
+# 订单库迁移台账：新增结构变更时在末尾追加
+_DB_MIGRATIONS = (
+    ("20261130_001_baseline", "订单库初始结构与风险列"),
+)
+
 
 def _db_dir() -> str:
     if getattr(sys, 'frozen', False):
@@ -116,6 +123,7 @@ class OrderManager:
         self.db_path = os.path.join(db_dir, self.DB_NAME)
         # 价格触及提示的最近触发时间：{(order_id, suggestion): timestamp}
         self._level_alert_times: Dict[tuple, float] = {}
+        self._last_backup: Optional[str] = None
         self._init_db()
 
     def _connect(self, timeout: float = 10) -> sqlite3.Connection:
@@ -167,8 +175,21 @@ class OrderManager:
             self._ensure_column(conn, "closed_orders", column, ddl)
 
     def _init_db(self):
+        try:
+            self._init_db_inner()
+        except Exception as exc:
+            raise RuntimeError(
+                f"订单库初始化/迁移失败：{exc}；迁移前备份：{self._last_backup or '未生成'}；"
+                "恢复步骤见 docs/handover/数据库迁移与回滚.md"
+            ) from exc
+
+    def _init_db_inner(self):
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
+            pending, backup = begin_migrations(
+                conn, self.db_path, _DB_MIGRATIONS, prefix="user_trades"
+            )
+            self._last_backup = backup
             conn.execute("""CREATE TABLE IF NOT EXISTS orders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 symbol TEXT NOT NULL,
@@ -218,6 +239,7 @@ class OrderManager:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_closed_symbol ON closed_orders(symbol)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_closed_result ON closed_orders(result)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_risk_events_order ON risk_events(order_id, created_at)")
+            finish_migrations(conn, pending)
 
     # ─── 风险偏好 ─────────────────────────────────────────
 
