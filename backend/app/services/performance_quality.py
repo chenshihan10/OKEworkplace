@@ -79,18 +79,28 @@ class PerformanceQuality:
     def __init__(self) -> None:
         self._db = SignalDB()
 
-    def overview(self) -> Dict:
+    def overview(self, schema: Optional[int] = 2) -> Dict:
+        """schema=2（默认）只看新口径（资金费率分位 + 仓位参数）；
+        schema=1 只看旧口径；None 表示不过滤（用于核对新旧差异）。"""
         cost_pct = 2 * (settings.verify_fee_rate + settings.verify_slippage_rate) * 100
         with self._db._connect() as conn:  # noqa: SLF001  只读查询
             conn.row_factory = None
-            rows = [dict(zip(
-                ("prediction_id", "symbol", "direction", "horizon", "verify_status",
-                 "outcome", "gross_return", "net_return"), r))
-                for r in conn.execute(
-                    "SELECT p.id, p.symbol, p.direction, r.horizon, r.verify_status, "
-                    "r.outcome, r.gross_return, r.net_return "
-                    "FROM predictions p JOIN prediction_results r ON r.prediction_id = p.id"
-                )]
+            raw = list(conn.execute(
+                "SELECT p.id, p.symbol, p.direction, r.horizon, r.verify_status, "
+                "r.outcome, r.gross_return, r.net_return, "
+                "COALESCE(f.schema_version, 1) AS schema_version "
+                "FROM predictions p JOIN prediction_results r ON r.prediction_id = p.id "
+                "LEFT JOIN prediction_features f ON f.prediction_id = p.id"
+            ))
+        all_rows = [dict(zip(
+            ("prediction_id", "symbol", "direction", "horizon", "verify_status",
+             "outcome", "gross_return", "net_return", "schema_version"), r))
+            for r in raw]
+        schema_counts: Dict[str, int] = {}
+        for r in all_rows:
+            key = str(r["schema_version"])
+            schema_counts[key] = schema_counts.get(key, 0) + 1
+        rows = [r for r in all_rows if schema is None or r["schema_version"] == schema]
 
         def build(group_rows: List[dict]) -> Dict:
             preds = len({r["prediction_id"] for r in group_rows})
@@ -133,6 +143,8 @@ class PerformanceQuality:
 
         return {
             "generated_at": datetime.now(timezone.utc).isoformat(),
+            "schema_filter": schema,
+            "schema_counts": schema_counts,
             "overall": build(rows),
             "by_horizon": by_horizon,
             "by_symbol": by_symbol,
@@ -147,6 +159,7 @@ class PerformanceQuality:
                 "gross_cover_rate_pct": "毛收益 > 单次成本的占比，衡量成本门槛",
                 "ci": "对结果行做 300 次有放回重采样的 2.5%~97.5% 分位区间",
                 "class": "代币化股票按 OKE_TOKENIZED_STOCK_SYMBOLS 划分",
+                "schema": "schema=2 仅新口径（资金费率分位+仓位参数），1 为旧口径，null 为不过滤",
             },
         }
 
@@ -227,6 +240,87 @@ class PerformanceQuality:
         }
 
 
+    def trend(self, days: int = 14, horizon: Optional[str] = None,
+              schema: Optional[int] = 2) -> Dict:
+        """按自然日聚合的准确率/收益趋势；样本不足的日期只给计数不给结论。
+
+        schema 默认 2（新口径）；1 为旧口径；None 为不过滤。
+        """
+        days = max(1, min(int(days), 90))
+        end = datetime.now(timezone.utc)
+        start_day = (end - timedelta(days=days - 1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        sql = ("SELECT date(r.verified_at) AS d, r.outcome, r.net_return, "
+               "COALESCE(f.schema_version, 1) AS schema_version "
+               "FROM prediction_results r "
+               "JOIN predictions p ON p.id = r.prediction_id "
+               "LEFT JOIN prediction_features f ON f.prediction_id = r.prediction_id "
+               "WHERE r.outcome IN ('WIN','LOSS','FLAT') AND r.verified_at >= ?")
+        params: List = [start_day.isoformat()]
+        if horizon:
+            sql += " AND r.horizon = ?"
+            params.append(horizon)
+        if schema is not None:
+            sql += " AND COALESCE(f.schema_version, 1) = ?"
+            params.append(schema)
+        with self._db._connect() as conn:  # noqa: SLF001  只读查询
+            rows = list(conn.execute(sql, params))
+
+        buckets: Dict[str, Dict] = {}
+        for day, outcome, net, _schema_version in rows:
+            b = buckets.setdefault(day, {"wins": 0, "losses": 0, "flats": 0,
+                                         "net_sum": 0.0, "net_n": 0})
+            if outcome == "WIN":
+                b["wins"] += 1
+            elif outcome == "LOSS":
+                b["losses"] += 1
+            else:
+                b["flats"] += 1
+            if net is not None:
+                b["net_sum"] += float(net)
+                b["net_n"] += 1
+
+        series = []
+        cursor = start_day.date()
+        while cursor <= end.date():
+            key = cursor.isoformat()
+            b = buckets.get(key)
+            verified = (b["wins"] + b["losses"] + b["flats"]) if b else 0
+            item = {
+                "date": key,
+                "verified": verified,
+                "wins": b["wins"] if b else 0,
+                "losses": b["losses"] if b else 0,
+                "flats": b["flats"] if b else 0,
+                "win_rate": None,
+                "directional_accuracy": None,
+                "avg_net_pct": None,
+                "insufficient_sample": verified < 30,
+            }
+            if verified:
+                item["win_rate"] = round(item["wins"] / verified * 100, 2)
+                denom = item["wins"] + item["losses"]
+                item["directional_accuracy"] = (
+                    round(item["wins"] / denom * 100, 2) if denom else None
+                )
+                if b["net_n"]:
+                    item["avg_net_pct"] = round(b["net_sum"] / b["net_n"] * 100, 3)
+            series.append(item)
+            cursor += timedelta(days=1)
+
+        return {
+            "days": days,
+            "horizon": horizon or "all",
+            "schema": schema,
+            "start": start_day.isoformat(),
+            "end": end.isoformat(),
+            "min_sample": 30,
+            "note": "按 verified_at 自然日聚合；样本 <30 的日期不给结论；schema 默认 2（新口径）",
+            "series": series,
+        }
+
+
 def _direction_snapshot() -> list:
     try:
         from app.services.health_monitor import direction_monitor
@@ -238,5 +332,10 @@ def _direction_snapshot() -> list:
 performance_quality = PerformanceQuality()
 
 
-def performance_quality_overview() -> Dict:
-    return performance_quality.overview()
+def performance_quality_overview(schema: Optional[int] = 2) -> Dict:
+    return performance_quality.overview(schema=schema)
+
+
+def performance_trend_view(days: int = 14, horizon: Optional[str] = None,
+                           schema: Optional[int] = 2) -> Dict:
+    return performance_quality.trend(days=days, horizon=horizon, schema=schema)

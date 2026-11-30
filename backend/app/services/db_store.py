@@ -161,6 +161,19 @@ class SignalDB:
                 note TEXT,
                 UNIQUE(prediction_id, horizon)
             )''')
+            # 回验口径版本：旧结果标记为 1（近似口径，不重算），新结果写 2
+            self._migrate_prediction_results(conn)
+            # 预测时刻的完整特征快照（1:1 挂在 prediction_id 上，长期保留）
+            conn.execute('''CREATE TABLE IF NOT EXISTS prediction_features (
+                prediction_id INTEGER PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                timeframe TEXT,
+                created_at TEXT NOT NULL,
+                schema_version INTEGER NOT NULL DEFAULT 1,
+                payload_bytes INTEGER NOT NULL,
+                payload_z_bytes INTEGER NOT NULL,
+                payload_z BLOB NOT NULL
+            )''')
             self._create_indexes(conn)
 
     @staticmethod
@@ -182,6 +195,33 @@ class SignalDB:
             "UPDATE predictions SET verifiable = 0, "
             "verify_note = COALESCE(verify_note, '历史记录缺少 timeframe/price_type/strategy_version，未回填，标记为不可回验') "
             "WHERE timeframe IS NULL"
+        )
+
+    @staticmethod
+    def _migrate_prediction_results(conn):
+        """回验口径版本迁移：仅新增列并回填状态，不回算任何历史数值。
+
+        状态回填做成幂等（每次启动都跑两条只改 pending 的 UPDATE），
+        这样迁移之后、升级之前由旧版本写入的结果也不会一直停在 pending。
+        """
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(prediction_results)")}
+        if "verify_version" not in cols:
+            conn.execute(
+                "ALTER TABLE prediction_results ADD COLUMN verify_version INTEGER DEFAULT 1"
+            )
+        # 历史 verify_status 一直停留在 pending，这里按已有结果回填（不改动结果本身）
+        conn.execute(
+            """UPDATE predictions SET verify_status = 'verified'
+               WHERE verify_status = 'pending' AND id IN (
+                   SELECT prediction_id FROM prediction_results
+                   WHERE outcome IN ('WIN','LOSS','FLAT')
+                   GROUP BY prediction_id HAVING COUNT(DISTINCT horizon) >= 3)"""
+        )
+        conn.execute(
+            """UPDATE predictions SET verify_status = 'partial'
+               WHERE verify_status = 'pending' AND id IN (
+                   SELECT prediction_id FROM prediction_results
+                   WHERE outcome IN ('WIN','LOSS','FLAT'))"""
         )
 
     @staticmethod
@@ -590,6 +630,56 @@ class SignalDB:
             )
             return cursor.lastrowid
 
+    def save_prediction_features(self, prediction_id: int, symbol: str,
+                                 timeframe: Optional[str], payload: dict,
+                                 schema_version: int = 1) -> bool:
+        """1:1 保存预测时刻的完整特征快照（zlib+json），长期保留，供后续评估/训练。"""
+        raw = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        packed = zlib.compress(raw, 6)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO prediction_features
+                   (prediction_id, symbol, timeframe, created_at, schema_version,
+                    payload_bytes, payload_z_bytes, payload_z)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (prediction_id, symbol, timeframe, now, schema_version,
+                 len(raw), len(packed), packed),
+            )
+        return True
+
+    def get_prediction_features(self, prediction_id: int) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_z FROM prediction_features WHERE prediction_id = ?",
+                (prediction_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return json.loads(zlib.decompress(row[0]).decode("utf-8"))
+
+    @staticmethod
+    def derive_verify_status(results) -> str:
+        """results 为 [(horizon, outcome)]；3 个视界都出终态才算 verified。"""
+        horizons = {h for h, outcome in results if outcome in ("WIN", "LOSS", "FLAT")}
+        if len(horizons) >= 3:
+            return "verified"
+        return "partial" if results else "pending"
+
+    def refresh_prediction_status(self, prediction_id: int) -> str:
+        """按 prediction_results 回写 predictions.verify_status。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT horizon, outcome FROM prediction_results WHERE prediction_id = ?",
+                (prediction_id,),
+            ).fetchall()
+            status = self.derive_verify_status([(r[0], r[1]) for r in rows])
+            conn.execute(
+                "UPDATE predictions SET verify_status = ?, verified_at = ? WHERE id = ?",
+                (status, datetime.now(timezone.utc).isoformat(), prediction_id),
+            )
+            return status
+
     def get_last_prediction(self, symbol: str) -> Optional[Dict]:
         """某币种最近一条预测（用于节流判断）"""
         with self._connect() as conn:
@@ -769,8 +859,8 @@ class SignalDB:
                 """INSERT OR IGNORE INTO prediction_results
                    (prediction_id, symbol, horizon, price_type, entry_price, exit_price,
                     gross_return, estimated_cost, net_return, mfe, mae, outcome,
-                    verify_status, data_quality, verified_at, note)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    verify_status, data_quality, verified_at, note, verify_version)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     data["prediction_id"], data["symbol"], data["horizon"],
                     data.get("price_type", "candle_close"),
@@ -778,7 +868,7 @@ class SignalDB:
                     data.get("gross_return"), data.get("estimated_cost"), data.get("net_return"),
                     data.get("mfe"), data.get("mae"), data.get("outcome"),
                     data["verify_status"], data.get("data_quality"), data.get("verified_at"),
-                    data.get("note"),
+                    data.get("note"), int(data.get("verify_version", 1)),
                 ),
             )
             return cursor.rowcount > 0

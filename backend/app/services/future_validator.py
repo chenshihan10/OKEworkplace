@@ -5,6 +5,8 @@
 - 价格：predictions.price / 回验 exit_price 均为 **K 线收盘价**（price_type=candle_close），
   入场取预测时最后一根已收盘 K 线的 close，回验取 horizon 到期所在 K 线的 close；
 - 回验只做方向评估，不代表真实成交或账户收益。
+- 口径版本：`verify_version=1` 为历史数据（SHORT 用近似式，不重算）；
+  `verify_version=2` 为 2026-11-27 起的新数据（SHORT 与多头对称，`(entry-exit)/entry`）。
 
 状态机：
 - verified：数据完整并完成计算；
@@ -27,6 +29,7 @@ from typing import Dict, Optional
 from app.core.config import settings
 from app.services.db_store import SignalDB
 from app.services.oke_client import OKEClient
+from app.services.verify_rules import VERIFY_VERSION, compute_returns
 
 HORIZONS = {"30m": 30, "1h": 60, "4h": 240}
 PRICE_TYPE = "candle_close"
@@ -188,33 +191,24 @@ class FutureValidator:
 
         highs = [float(c["high"]) for _, c in window]
         lows = [float(c["low"]) for _, c in window]
-        direction = pred["direction"]
-        if direction == "LONG":
-            gross = exit_price / entry_price - 1
-            mfe = (max(highs) - entry_price) / entry_price
-            mae = (entry_price - min(lows)) / entry_price
-        else:
-            gross = entry_price / exit_price - 1
-            mfe = (entry_price - min(lows)) / entry_price
-            mae = (max(highs) - entry_price) / entry_price
-
         cost = 2 * (settings.verify_fee_rate + settings.verify_slippage_rate)
-        net = gross - cost
         flat = settings.verify_flat_threshold_pct / 100
-        if net > flat:
-            outcome = "WIN"
-        elif net < -flat:
-            outcome = "LOSS"
-        else:
-            outcome = "FLAT"
+        result = compute_returns(
+            pred["direction"], float(entry_price), exit_price, highs, lows, cost, flat
+        )
+        gross = result["gross"]
+        net = result["net"]
+        outcome = result["outcome"]
 
         return self._save(
             pred, horizon, "verified", outcome=outcome,
             entry_price=float(entry_price), exit_price=exit_price,
             gross_return=round(gross, 6), estimated_cost=round(cost, 6),
-            net_return=round(net, 6), mfe=round(mfe, 6), mae=round(mae, 6),
+            net_return=round(net, 6),
+            mfe=round(result["mfe"], 6), mae=round(result["mae"], 6),
             data_quality="ok",
-            note=f"{timeframe} K线收盘口径；成本=双边手续费+滑点 {cost:.4%}",
+            note=(f"{timeframe} K线收盘口径；成本=双边手续费+滑点 {cost:.4%}；"
+                  f"口径 v{VERIFY_VERSION}"),
         )
 
     def _save(self, pred: Dict, horizon: str, status: str, **kwargs) -> str:
@@ -225,8 +219,14 @@ class FutureValidator:
             "price_type": pred.get("price_type") or PRICE_TYPE,
             "verify_status": status,
             "verified_at": datetime.now(timezone.utc).isoformat(),
+            "verify_version": VERIFY_VERSION,
             **kwargs,
         })
+        # 回写预测主表状态：3 个视界都出终态才 verified，其余 partial
+        try:
+            self._db.refresh_prediction_status(pred["id"])
+        except Exception as exc:  # noqa: BLE001  状态回写失败不影响回验结果
+            logging.getLogger(__name__).warning("refresh verify_status failed: %s", exc)
         return status
 
     # ─── 工具 ──────────────────────────────────────────

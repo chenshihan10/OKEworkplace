@@ -97,9 +97,17 @@ def performance_detail(symbol: Optional[str] = None,
 
 
 @router.get("/v3/performance/quality", summary="绩效质量：置信区间/成本门槛/品种分类/影子与监控")
-def performance_quality_view():
+def performance_quality_view(schema: Optional[int] = 2):
+    """schema 默认 2（只算新口径）；传 1 看旧口径，传空/不传为 2。"""
     from app.services.performance_quality import performance_quality_overview
-    return performance_quality_overview()
+    return performance_quality_overview(schema=schema)
+
+
+@router.get("/v3/performance/trend", summary="准确率与净收益的按日趋势")
+def performance_trend(days: int = 14, horizon: Optional[str] = None,
+                      schema: Optional[int] = 2):
+    from app.services.performance_quality import performance_trend_view
+    return performance_trend_view(days=days, horizon=horizon, schema=schema)
 
 
 @router.get("/v3/performance/context-summary", summary="按多周期/订单流上下文分桶的绩效")
