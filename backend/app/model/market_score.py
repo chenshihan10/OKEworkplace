@@ -26,8 +26,8 @@ class AnalysisResult:
     timestamp: str
 
     # 核心
-    score: int = 0          # 0-100
-    level: str = "放弃"      # 强烈关注 / 重点关注 / 观察 / 中性 / 放弃
+    score: int = 0          # 0-100 综合参考指数：只做展示，不用于强度排序或交易门槛
+    level: str = "参考"      # 兼容字段，统一为“参考”（不再表示关注强度）
     direction: str = "NEUTRAL"  # LONG / SHORT / NEUTRAL
 
     # 风险
@@ -324,12 +324,41 @@ def _score_oi(direction: str, oi_change_pct: float) -> int:
     return min(score, 20)
 
 
-def _score_funding(direction: str, funding_rate: float) -> int:
-    """资金费率评分 (0-10)。反向指标：对手盘拥挤 = 有利。"""
+def _score_funding(direction: str, funding_rate: float,
+                   funding_percentile: Optional[float] = None) -> int:
+    """资金费率评分 (0-10)。反向指标：对手盘越拥挤，对己方越有利。
+
+    优先用「当前费率在自身历史中的分位」：
+      - 分位 ≤10：空头拥挤（利多）→ 10 分；≥90：多头拥挤（利空）→ 1 分。
+    只有历史样本不足（拿不到分位）时才退回绝对阈值，单位与线上一致（%）。
+    绝对阈值下的常数结果（费率恒为 0 → 恒定 7 分）是被诊断出来的病灶，
+    分位模式在拿到足够历史后不会再退化成常数。
+    """
     if direction == "NEUTRAL":
-        if abs(funding_rate) < 0.01:
+        return 5
+
+    if funding_percentile is not None:
+        p = max(0.0, min(100.0, float(funding_percentile)))
+        if direction == "LONG":
+            if p <= 10:
+                return 10
+            if p <= 35:
+                return 7
+            if p <= 65:
+                return 5
+            if p <= 90:
+                return 3
+            return 1
+        # SHORT：镜像
+        if p >= 90:
+            return 10
+        if p >= 65:
+            return 7
+        if p >= 35:
             return 5
-        return 3
+        if p >= 10:
+            return 3
+        return 1
 
     score = 0
 
@@ -513,15 +542,12 @@ def _generate_reasons(
 # ══════════════════════════════════════════════════
 
 def _score_to_level(score: int) -> str:
-    if score >= 85:
-        return "强烈关注"
-    elif score >= 70:
-        return "重点关注"
-    elif score >= 55:
-        return "观察"
-    elif score >= 40:
-        return "中性"
-    return "放弃"
+    """不再把总分映射成“关注强度”等级。
+
+    诊断结论（docs/progress/第10步）：总分与后续收益无单调关系，70 分以上反而更差。
+    因此 level 只保留为兼容字段，统一返回“参考”，不再提供排序语义。
+    """
+    return "参考"
 
 
 # ══════════════════════════════════════════════════
@@ -589,8 +615,10 @@ def calculate_market_score(inputs: Dict) -> AnalysisResult:
         direction, current_vol, avg_vol, candles, price, ema20 or price,
     )
     oi = _score_oi(direction, oi_change_pct)
-    funding = _score_funding(direction, funding_rate)
+    funding_percentile = inputs.get("funding_percentile")
+    funding = _score_funding(direction, funding_rate, funding_percentile)
 
+    # 总分只作为“综合参考指数”展示：不再代表涨跌强度，也不作为交易门槛。
     total_score = trend + momentum + volume + oi + funding
     total_score = max(0, min(100, total_score))
     level = _score_to_level(total_score)
@@ -644,6 +672,7 @@ def calculate_market_score(inputs: Dict) -> AnalysisResult:
             "atr14": atr_val,
             "oi_change_pct": oi_change_pct,
             "funding_rate": funding_rate,
+            "funding_percentile": funding_percentile,
         },
         data_source=data_source,
     )

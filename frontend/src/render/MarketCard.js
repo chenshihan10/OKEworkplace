@@ -52,6 +52,12 @@ export function renderMarketCards(items, prices, signals, mtfItems = []) {
       mtfLine = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:0.72rem;color:#94a3b8;">${badges}${counter}</div>`;
     }
 
+    // 波动率与仓位建议（v2.5.2：方向不再给交易门槛，重心转向风险度量）
+    const pos = analysis.position || {};
+    const posLine = pos.available
+      ? `<div style="font-size:0.72rem;color:#94a3b8;">波动 ${pos.vol_regime_label || "-"}（ATR ${pos.atr_pct}%） · 建议仓位 ≤ ${pos.suggested_position_pct ?? "-"}%</div>`
+      : "";
+
     return `
       <article class="market-card">
         <div class="market-top">
@@ -70,6 +76,7 @@ export function renderMarketCards(items, prices, signals, mtfItems = []) {
           <div class="market-meta">
             <div>方向: <strong>${stateText}</strong></div>
             <div>评分: <strong>${scoreText}</strong></div>
+            ${posLine}
           </div>
         </div>
 

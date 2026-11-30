@@ -474,6 +474,26 @@ class OKEClient:
             "source": "okx",
         }
 
+    def fetch_funding_rate_history(self, symbol: str, limit: int = 100) -> list:
+        """资金费率历史（OKX 最多近 100 期，升序返回）。
+
+        rate 保持原始小数口径（0.0001 = 0.01%），换算交给调用方，
+        避免与 /public/funding-rate 的现价口径不一致。
+        """
+        inst_id = self._symbol_to_inst_id(symbol)
+        params = {"instId": inst_id, "limit": str(max(10, min(int(limit), 100)))}
+        payload = self._request("/api/v5/public/funding-rate-history", params)
+        rows = (payload or {}).get("data") or []
+        points = []
+        for row in rows:
+            try:
+                points.append({"ts": int(row.get("fundingTime") or 0),
+                               "rate": float(row.get("fundingRate") or 0)})
+            except (TypeError, ValueError):
+                continue
+        points.sort(key=lambda p: p["ts"])
+        return points
+
     def fetch_trades(self, symbol: str, limit: Optional[int] = None):
         inst_id = self._symbol_to_inst_id(symbol)
         try:

@@ -8,6 +8,7 @@ from app.services.market_service import market_service
 from app.services.db_store import SignalDB
 from app.services.decision_engine import build_decision_trace, compute_confidence, detect_trend_phase
 from app.services.market_regime import classify_from_signal
+from app.services.position_sizing import volatility_profile
 
 router = APIRouter()
 
@@ -41,7 +42,11 @@ def _estimate_pending_status(symbol: str) -> dict:
 
 
 def _generate_recommendation(analysis, capital_behavior: dict) -> dict:
-    """v2.1：基于 v2.1 AnalysisResult 生成交易建议"""
+    """v2.5.2：不再用「分数 ≥70 就买卖」的隐含规则。
+
+    诊断结论（docs/progress/第10步）显示总分与后续收益无单调关系，高分反而更差，
+    因此这里只给方向观察，不输出 BUY/SELL；风险提示改用资金费率历史分位。
+    """
     score = analysis.score
     direction = analysis.direction
     level = analysis.level
@@ -50,60 +55,24 @@ def _generate_recommendation(analysis, capital_behavior: dict) -> dict:
     reasons = list(analysis.reasons)  # 复制一份
     behavior = capital_behavior.get("type", "")
 
-    signal = "WAIT"
-    direction_label = "中性"
-
-    # 根据评分 + 方向综合判断
-    if direction == "LONG" and score >= 70:
-        if score >= 85:
-            signal = "BUY"
-            direction_label = "强烈做多"
-        elif score >= 70:
-            signal = "BUY"
-            direction_label = "做多"
-        else:
-            signal = "MONITOR"
-            direction_label = "关注做多"
-    elif direction == "SHORT" and score >= 70:
-        if score >= 85:
-            signal = "SELL"
-            direction_label = "强烈做空"
-        elif score >= 70:
-            signal = "SELL"
-            direction_label = "做空"
-        else:
-            signal = "MONITOR_SHORT"
-            direction_label = "关注做空"
-    elif score >= 55:
-        if direction == "LONG":
-            signal = "MONITOR"
-            direction_label = "偏多观察"
-        elif direction == "SHORT":
-            signal = "MONITOR_SHORT"
-            direction_label = "偏空观察"
-        else:
-            signal = "WAIT"
-            direction_label = "中性观望"
+    if direction == "LONG":
+        signal, direction_label = "MONITOR", "偏多观察"
+    elif direction == "SHORT":
+        signal, direction_label = "MONITOR_SHORT", "偏空观察"
     else:
-        signal = "WAIT"
-        direction_label = "观望"
+        signal, direction_label = "WAIT", "中性观望"
 
     # 风险调整
-    if risk == "HIGH" and signal in ("BUY", "SELL", "MONITOR", "MONITOR_SHORT"):
-        reasons.append("风险等级高，建议减仓或观望")
+    if risk == "HIGH" and signal in ("MONITOR", "MONITOR_SHORT"):
+        reasons.append("风险等级高，建议降低仓位或观望")
 
-    # 资金费率极端
-    funding_rate = analysis.indicators.get("funding_rate", 0) or 0
-    if funding_rate > 0.05:
-        reasons.append("资金费率过高，多头拥挤")
-        if signal == "BUY":
-            signal = "WAIT"
-            direction_label = "观望（多头拥挤）"
-    elif funding_rate < -0.05:
-        reasons.append("资金费率极低，空头拥挤可能轧空")
-        if signal == "SELL":
-            signal = "WAIT"
-            direction_label = "观望（空头拥挤）"
+    # 资金费率拥挤提示：按历史分位，不再用绝对阈值
+    percentile = analysis.indicators.get("funding_percentile")
+    if percentile is not None:
+        if percentile >= 90:
+            reasons.append(f"资金费率处于历史高位（{percentile:.0f} 分位），多头拥挤")
+        elif percentile <= 10:
+            reasons.append(f"资金费率处于历史低位（{percentile:.0f} 分位），空头拥挤")
 
     # 资金行为补充
     if "新增资金推动" in behavior and direction == "LONG":
@@ -159,6 +128,14 @@ def get_market_analysis(symbol: str):
 
         recommendation = _generate_recommendation(analysis, capital_behavior)
 
+        # v2.5.2：方向不再给交易门槛，补充波动率与仓位建议
+        # 优先用行情层已算好的结果（与预测快照共用），缺失时兜底计算
+        position = signal.get("position") or volatility_profile(
+            signal.get("candles") or [],
+            analysis.indicators.get("atr14"),
+            analysis.price,
+        )
+
         # v2.2：Decision Trace + Confidence
         inputs_for_trace = signal  # signal dict 自带 ema20, ema60, rsi14, candles, etc.
         decision_trace = build_decision_trace(symbol, analysis, inputs_for_trace)
@@ -186,6 +163,7 @@ def get_market_analysis(symbol: str):
             "indicators": analysis.indicators,
             "capital_behavior": capital_behavior,
             "recommendation": recommendation,
+            "position": position,
             "decision_trace": {
                 "items": [vars(item) for item in decision_trace.items],
                 "summary": decision_trace.summary,

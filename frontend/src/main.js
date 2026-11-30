@@ -5,7 +5,6 @@ import { updateSnapshot, getPrices, getSignals, getSnapshot } from './stores/mar
 import { updateAnalysis, getAllAnalysis } from './stores/analysisStore.js';
 import { updateNetwork, setOffline, eventBus } from './stores/systemStore.js';
 import { renderMarketCards } from './render/MarketCard.js';
-import { renderMarketScores } from './render/ScoreCard.js';
 import { renderSignals } from './render/SignalCard.js';
 import { renderWatchlist } from './render/WatchlistCard.js';
 import { initOrderCard, renderOrders } from './render/OrderCard.js';
@@ -139,7 +138,6 @@ function renderSnapshot(data) {
   const items = data.watch_items || [];
 
   renderMarketCards(items, prices, signals, getMtfItems());
-  renderMarketScores(items);
   renderSignals(signals);
   renderWatchlist(items, prices, signals);
 }

@@ -56,10 +56,8 @@ export function fmtPct(value) {
 export const dirIcons = { LONG: "🟢", SHORT: "🔴", NEUTRAL: "⚪" };
 
 // ============ 评分颜色 ============
+// v2.5.2：总分改为“综合参考指数”，不再用颜色暗示强弱档位
 export function scoreColor(score) {
-  if (score >= 85) return "#10b981";
-  if (score >= 70) return "#f59e0b";
-  if (score >= 55) return "#3b82f6";
   return "#94a3b8";
 }
 

@@ -80,6 +80,7 @@ class SignalEngine:
         # OI 变化
         oi_change_pct = (open_interest or {}).get("change_pct", 0) or 0
         fr_val = (funding_rate or {}).get("rate", 0) or 0
+        fr_percentile = (funding_rate or {}).get("percentile")
 
         # 成交量
         current_vol = float(candles[-1].get("volume", 0) or 0) if candles else 0
@@ -106,6 +107,7 @@ class SignalEngine:
             "prev_macd_histogram": prev_hist,
             "oi_change_pct": oi_change_pct,
             "funding_rate": fr_val,
+            "funding_percentile": fr_percentile,
             "current_vol": current_vol,
             "avg_vol": avg_vol,
             "key_levels": key_levels,
@@ -131,6 +133,7 @@ class SignalEngine:
             "atr14": atr_val,
             "oi_change_pct": oi_change_pct,
             "funding_rate": fr_val,
+            "funding_percentile": fr_percentile,
             "timeframe": timeframe,
             "timestamp": inputs["timestamp"],
         }

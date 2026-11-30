@@ -19,6 +19,10 @@ from app.services.db_store import SignalDB
 from app.services.market_regime import classify_from_signal
 
 PRICE_TYPE = "candle_close"
+# 特征快照口径版本：1 = 旧口径（funding 恒 7、无仓位参数），2 = v2.5.2 起的分位/仓位口径
+FEATURE_SCHEMA_VERSION = 2
+FUNDING_WINDOW_PERIODS = 100
+FUNDING_WINDOW_APPROX_DAYS = 33
 
 # 周期 → 秒数。用于把「已收盘 K 线」换算成该 K 线的收盘时刻。
 TIMEFRAME_SECONDS = {
@@ -79,7 +83,7 @@ class PredictionLogger:
         level = self._field(analysis, "level", "") or ""
         reasons = self._field(analysis, "reasons", []) or []
 
-        return self._db.save_prediction(
+        prediction_id = self._db.save_prediction(
             symbol=symbol,
             direction=direction,
             score=score,
@@ -91,6 +95,72 @@ class PredictionLogger:
             price_type=PRICE_TYPE,
             strategy_version=APP_VERSION,
         )
+        # 完整特征快照：只对新预测生效（历史数据没有可回补的特征）
+        if prediction_id:
+            try:
+                self._db.save_prediction_features(
+                    prediction_id, symbol, timeframe,
+                    self._feature_payload(
+                        symbol, timeframe, entry_price, direction, score,
+                        level, regime, reasons, signal or {},
+                    ),
+                    schema_version=FEATURE_SCHEMA_VERSION,
+                )
+            except Exception as exc:  # noqa: BLE001  快照失败不影响预测落库
+                import logging
+                logging.getLogger(__name__).warning("prediction features not saved: %s", exc)
+        return prediction_id
+
+    def _feature_payload(self, symbol: str, timeframe: str, entry_price: float,
+                         direction: str, score, level: str, regime: dict,
+                         reasons, signal: dict) -> dict:
+        """把决策时刻可见的输入固化下来，便于日后复现/评估，不必回查历史快照。"""
+        analysis = (signal or {}).get("analysis")
+        indicators = self._field(analysis, "indicators", {}) or {}
+        components = self._field(analysis, "components", {}) or {}
+        oi = signal.get("open_interest") or {}
+        funding = signal.get("funding_rate_dict") or {}
+        position = signal.get("position") or {}
+        return {
+            "schema": FEATURE_SCHEMA_VERSION,
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "price": entry_price,
+            "price_type": PRICE_TYPE,
+            "direction": direction,
+            "score": score,
+            "level": level,
+            "regime": regime,
+            "reasons": list(reasons)[:10],
+            "indicators": indicators,
+            "components": components,
+            "cvd": signal.get("cvd"),
+            "cvd_change": signal.get("cvd_change"),
+            # 信号里的 OI 变化率/资金费率是扁平字段，缺嵌套 dict 时回退到它们
+            "open_interest": {
+                "open_interest": oi.get("open_interest"),
+                "change_pct": oi.get("change_pct", signal.get("oi_change_pct")),
+            },
+            "funding_rate": {
+                "funding_rate": funding.get("funding_rate", signal.get("funding_rate")),
+                "percentile": funding.get("percentile"),
+                "window_periods": FUNDING_WINDOW_PERIODS,
+                "window_approx_days": FUNDING_WINDOW_APPROX_DAYS,
+                "next_funding_time": funding.get("next_funding_time"),
+            },
+            "volatility": {
+                "atr_pct": position.get("atr_pct"),
+                "atr_percentile": position.get("atr_percentile"),
+                "vol_regime": position.get("vol_regime"),
+                "stop_multiplier": settings.atr_stop_multiplier,
+                "risk_per_trade_pct": settings.risk_per_trade_pct,
+                "max_position_pct": settings.max_position_pct,
+                "suggested_position_pct": position.get("suggested_position_pct"),
+            },
+            "mark_price": signal.get("mark_price"),
+            "index_price": signal.get("index_price"),
+            "strategy_version": APP_VERSION,
+        }
 
     @staticmethod
     def _candle_close_ts(candles, timeframe: str) -> Optional[float]:

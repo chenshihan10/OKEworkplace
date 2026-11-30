@@ -17,6 +17,7 @@ from app.services.db_store import SignalDB
 from app.models import WatchItem
 from app.services.oke_client import OKEClient
 from app.services.signal_engine import signal_engine
+from app.services.position_sizing import volatility_profile
 from app.services.prediction_logger import prediction_logger
 from app.services.prediction_context import prediction_context_service
 
@@ -62,6 +63,9 @@ def _save_watchlist(items: list[WatchItem]) -> None:
 # 仅调整取数口径，评分权重与阈值保持不变。
 OI_LOOKBACK_SECONDS = {"15m": 15 * 60, "1H": 60 * 60, "4H": 60 * 60}
 OI_MAX_HISTORY_SECONDS = 2 * 60 * 60
+# 资金费率历史缓存：费率每 8 小时结算一次，30 分钟刷新一次足够
+FUNDING_HIST_TTL_SECONDS = 30 * 60
+FUNDING_HIST_MIN_POINTS = 20
 
 
 def calc_oi_change_pct(samples, now_ts: float, lookback_s: int) -> float:
@@ -107,6 +111,7 @@ class MarketService:
         self._prev_cvd = {}
         self._prev_oi = {}  # 兼容保留：不再参与评分
         self._oi_samples: dict[str, deque] = {}  # 每币种的 OI 采样序列，用于 15m/1H 变化率
+        self._funding_hist: dict[str, tuple] = {}  # symbol -> (fetched_at, [rate_pct, ...])
         self._trackers: dict[str, DirectionTracker] = {}  # v2.2：每个币种一个方向跟踪器
         self._alerts = AlertStore(settings.signal_cooldown_minutes)
         self._db = SignalDB()  # v2.2：SQLite 持久化
@@ -130,6 +135,30 @@ class MarketService:
             elif trade.get("side") == "sell":
                 total -= size
         return total
+
+    def _funding_percentile(self, symbol: str, rate_pct: float):
+        """当前费率在过去约 100 期（≈33 天）中的分位（0-100）；样本不足返回 None。
+
+        历史按 30 分钟缓存，避免每 5 秒轮询都打历史接口。
+        """
+        now = time.time()
+        cached = self._funding_hist.get(symbol)
+        if not cached or now - cached[0] > FUNDING_HIST_TTL_SECONDS:
+            try:
+                points = self._client.fetch_funding_rate_history(symbol, 100)
+                rates = [round(float(p.get("rate") or 0) * 100, 6) for p in points]
+            except Exception as exc:  # noqa: BLE001
+                import logging
+                logging.getLogger(__name__).warning("funding history failed %s: %s", symbol, exc)
+                rates = cached[1] if cached else []
+            self._funding_hist[symbol] = (now, rates)
+            cached = self._funding_hist[symbol]
+        rates = cached[1]
+        if len(rates) < FUNDING_HIST_MIN_POINTS:
+            return None
+        below = sum(1 for r in rates if r < rate_pct)
+        equal = sum(1 for r in rates if r == rate_pct)
+        return round((below + 0.5 * equal) / len(rates) * 100, 2)
 
     def list_watch_items(self):
         return self._watch_items
@@ -164,6 +193,13 @@ class MarketService:
         candles = f_candles.result()
         open_interest = f_oi.result()
         funding_rate = f_funding.result()
+        # 统一口径：换算成 %（与评分阈值一致），并计算当前费率在历史中的分位。
+        # 历史不足时 percentile=None，评分侧退回绝对阈值。
+        rate_pct = round((funding_rate.get("funding_rate") or 0) * 100, 6)
+        funding_input = {
+            "rate": rate_pct,
+            "percentile": self._funding_percentile(item.symbol, rate_pct),
+        }
         mark_price = f_mark.result()
         index_price = f_index.result()
         trades = f_trades.result()
@@ -185,7 +221,7 @@ class MarketService:
         # v2.1 使用新信号引擎
         signal = signal_engine.evaluate(
             item.symbol, candles, ticker["price"], item.timeframe,
-            open_interest, funding_rate, trades, books,
+            open_interest, funding_input, trades, books,
         )
 
         previous_price = self._latest_prices.get(item.symbol, {}).get("price", ticker["price"])
@@ -196,6 +232,8 @@ class MarketService:
         prev_cvd = self._prev_cvd.get(item.symbol, cvd)
         signal["cvd"] = cvd
         signal["cvd_change"] = cvd - prev_cvd
+        # 供预测特征快照留档：原始持仓量与变化率
+        signal["open_interest"] = dict(open_interest)
 
         # 向后兼容：old signal 格式的 flat 字段
         analysis = signal["analysis"]
@@ -203,7 +241,21 @@ class MarketService:
         signal["volatility"] = analysis.indicators.get("atr14") or 0
 
         # 向后兼容：funding_rate dict 格式（analysis.py 旧代码依赖）
-        signal["funding_rate_dict"] = funding_rate or {}
+        signal["funding_rate_dict"] = {
+            **funding_rate,
+            "funding_rate": rate_pct,
+            "percentile": funding_input["percentile"],
+        }
+
+        # 波动率与仓位建议：API 与预测快照共用同一份计算结果
+        try:
+            signal["position"] = volatility_profile(
+                candles, analysis.indicators.get("atr14"), ticker["price"],
+            )
+        except Exception as exc:  # noqa: BLE001
+            import logging
+            logging.getLogger(__name__).warning("position profile skipped: %s", exc)
+            signal["position"] = {"available": False, "reason": "计算失败"}
 
         # 影子评分：只落库对比，任何异常都不影响正式评分与信号
         try:
@@ -345,7 +397,8 @@ class MarketService:
         score = analysis.score
         level = analysis.level
 
-        if direction == "NEUTRAL" or score < 60:
+        # v2.5.2：不再用分数门槛决定是否告警（总分已改为参考指数）
+        if direction == "NEUTRAL":
             return
 
         # v2.2：使用 5 分档去重键（替代 v2.1 的价格级去重）
