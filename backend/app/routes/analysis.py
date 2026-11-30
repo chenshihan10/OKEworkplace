@@ -1,10 +1,13 @@
 """v2.1 市场分析 API 路由"""
 import json
+from typing import Optional
+
 from fastapi import APIRouter, HTTPException, status
 from datetime import datetime, timezone
 
 from app.core.config import settings
 from app.services.market_service import market_service
+from app.services.multi_timeframe_service import multi_timeframe_service
 from app.services.db_store import SignalDB
 from app.services.decision_engine import build_decision_trace, compute_confidence, detect_trend_phase
 from app.services.market_regime import classify_from_signal
@@ -93,8 +96,8 @@ def _generate_recommendation(analysis, capital_behavior: dict) -> dict:
 
 
 @router.get("/analysis/{symbol}")
-def get_market_analysis(symbol: str):
-    """v2.1 市场分析接口"""
+def get_market_analysis(symbol: str, timeframe: Optional[str] = None):
+    """v2.1 市场分析接口；timeframe 指定时，风险画像按该周期计算。"""
     try:
         prices = market_service._latest_prices
         signals = market_service._latest_signals_cache
@@ -135,6 +138,13 @@ def get_market_analysis(symbol: str):
             analysis.indicators.get("atr14"),
             analysis.price,
         )
+        # 指定周期时，风险画像跟随该周期（ATR/分位/止损距离/建议仓位各算一份）
+        if timeframe:
+            try:
+                position = multi_timeframe_service.position_for(symbol, timeframe)
+            except Exception as exc:  # noqa: BLE001
+                position = {**position, "requested_timeframe": timeframe,
+                            "request_error": str(exc)}
 
         # v2.2：Decision Trace + Confidence
         inputs_for_trace = signal  # signal dict 自带 ema20, ema60, rsi14, candles, etc.
@@ -164,6 +174,7 @@ def get_market_analysis(symbol: str):
             "capital_behavior": capital_behavior,
             "recommendation": recommendation,
             "position": position,
+            "position_timeframe": position.get("timeframe") or signal.get("timeframe"),
             "decision_trace": {
                 "items": [vars(item) for item in decision_trace.items],
                 "summary": decision_trace.summary,
@@ -179,6 +190,16 @@ def get_market_analysis(symbol: str):
         raise he
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/risk/position/{symbol}", summary="指定周期的波动率与建议仓位")
+def risk_position(symbol: str, timeframe: str = "15m"):
+    """风险口径跟随请求周期：4H 就用 4H 的 ATR 与分位，不复用 15m。"""
+    try:
+        profile = multi_timeframe_service.position_for(symbol, timeframe)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"周期或行情不可用: {exc}")
+    return {"symbol": symbol, **profile}
 
 
 @router.get("/market-regime/{symbol}")

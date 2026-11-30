@@ -13,9 +13,11 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from app.core.config import settings
+from app.services.indicator_service import atr as calc_atr
 from app.services.market_regime import classify_from_signal
 from app.services.market_service import market_service
 from app.services.oke_client import OKEClient, normalize_bar
+from app.services.position_sizing import volatility_profile
 from app.services.signal_engine import signal_engine
 
 CANDLE_LIMIT = 300
@@ -136,6 +138,8 @@ class MultiTimeframeService:
                 if analysis.indicators else None
             ),
             "atr_pct": round(atr / price * 100, 3) if atr and price else None,
+            # 风险口径跟随该周期：ATR 分位、波动档、止损距离与建议仓位各算一份
+            "position": volatility_profile(candles, atr, price),
             "stale": False,
         }
 
@@ -152,6 +156,7 @@ class MultiTimeframeService:
             "rsi14": None,
             "macd_histogram": None,
             "atr_pct": None,
+            "position": None,
             "stale": True,
             "reason": reason,
         }
@@ -195,6 +200,30 @@ class MultiTimeframeService:
         return result
 
     # ─── 调度与读取 ───────────────────────────────────────
+
+    def compute_position(self, symbol: str, timeframe: str) -> dict:
+        """按指定周期现场计算风险画像（该周期 K 线 + 自身 ATR 分位）。"""
+        candles = self._client.fetch_candles(symbol, timeframe, limit=CANDLE_LIMIT)
+        if not candles:
+            return {"available": False, "timeframe": timeframe, "reason": "该周期无 K 线数据"}
+        price = float(candles[-1]["close"])
+        profile = volatility_profile(candles, calc_atr(candles, 14), price)
+        profile["timeframe"] = timeframe
+        profile["source"] = "on_demand"
+        return profile
+
+    def position_for(self, symbol: str, timeframe: str) -> dict:
+        """优先复用 MTF 缓存，未命中再按指定周期现场计算。"""
+        symbol = symbol.replace("-SWAP", "")
+        with self._lock:
+            cached = self._cache.get(symbol)
+        if cached:
+            for row in cached.get("timeframes", []):
+                if (normalize_bar(row.get("timeframe", "15m")) == normalize_bar(timeframe)
+                        and row.get("position")):
+                    return {**row["position"], "timeframe": row.get("timeframe"),
+                            "source": "mtf_cache"}
+        return self.compute_position(symbol, timeframe)
 
     def refresh_all(self) -> None:
         futures = [self._executor.submit(self._refresh_one, item)

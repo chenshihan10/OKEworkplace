@@ -35,6 +35,10 @@ function cell(row) {
         <span>均线: ${EMA_STACK[row.ema_stack] || row.ema_stack || '-'}</span>
         <span>RSI: ${row.rsi14 ?? '-'} · MACD: ${row.macd_histogram ?? '-'}</span>
         <span>ATR: ${row.atr_pct != null ? row.atr_pct + '%' : '-'}</span>
+        ${row.position && row.position.available
+          ? `<span style="color:#cbd5e1;">波动 ${row.position.vol_regime_label || '-'}（${row.position.atr_percentile ?? '-'} 分位）
+             · 止损 ${row.position.stop_distance_pct}% · 仓位 ≤ ${row.position.suggested_position_pct}%</span>`
+          : ''}
       </div>
     </div>`;
 }
