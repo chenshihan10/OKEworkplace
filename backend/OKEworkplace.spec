@@ -17,7 +17,6 @@ for pkg in ['requests', 'fastapi', 'uvicorn', 'apscheduler', 'webview', 'certifi
 datas += [
     ('..\\frontend', 'frontend'),
     ('..\\VERSION', '.'),
-    ('.env.example', '.'),  # 只打包示例配置，真实 .env 不随产物分发
 ]
 
 block_cipher = None
