@@ -69,10 +69,10 @@ export function renderMtf() {
       : timeframes.map(tf => cell({ timeframe: tf, direction: 'NEUTRAL', stale: true })).join('');
 
     return `
-      <div style="background:linear-gradient(135deg,#1e293b 0%,#0f172a 100%);border:1px solid #334155;border-radius:8px;padding:14px;margin-bottom:12px;">
+      <div style="background:linear-gradient(135deg,#1e293b 0%,#0f172a 100%);border:1px solid #334155;border-radius:var(--card-radius,10px);padding:var(--card-pad,14px 16px);margin-bottom:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <div style="display:flex;align-items:center;gap:10px;">
-            <strong style="font-size:1.05rem;">${item.symbol}</strong>
+            <strong style="font-size:1rem;">${item.symbol}</strong>
             <span style="background:${meta.color};color:#0f172a;font-weight:700;border-radius:4px;padding:1px 8px;font-size:0.8rem;">${meta.text}</span>
             <span style="font-size:0.78rem;color:#94a3b8;">主周期 ${item.primary_timeframe || '-'}</span>
             ${counter}

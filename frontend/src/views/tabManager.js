@@ -1,11 +1,42 @@
 import { setActiveTab, getActiveTab } from '../stores/systemStore.js';
 
+const LAST_TAB_KEY = 'oke.activeTab';
+const SHORTCUT_TABS = ['overview', 'signals', 'mtf', 'flow', 'account'];
+
+function visibleTabs() {
+  return [...document.querySelectorAll('.tab')]
+    .filter((el) => el.style.display !== 'none' && el.getAttribute('data-tab'));
+}
+
 export function initTabs() {
   document.querySelectorAll('.tab').forEach(tab => {
-    tab.addEventListener('click', (e) => {
+    tab.addEventListener('click', () => {
       const tabName = tab.getAttribute('data-tab');
       if (tabName) switchTab(tabName);
     });
+  });
+
+  // 刷新后回到上次停留的 Tab（目标不存在或不可见时保持默认）
+  const saved = localStorage.getItem(LAST_TAB_KEY);
+  if (saved && saved !== getActiveTab()) {
+    const target = document.getElementById(`tab-${saved}`);
+    const button = document.querySelector(`.tab[data-tab="${saved}"]`);
+    const visible = button && button.style.display !== 'none';
+    if (target && visible) switchTab(saved);
+  }
+
+  // 数字键 1–5 切前五个可见 Tab；输入框聚焦时不拦截
+  document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const tag = (event.target && event.target.tagName) || '';
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || event.target.isContentEditable) return;
+    const index = Number(event.key) - 1;
+    if (!Number.isInteger(index) || index < 0 || index >= SHORTCUT_TABS.length) return;
+    const button = document.querySelector(`.tab[data-tab="${SHORTCUT_TABS[index]}"]`);
+    if (button && button.style.display !== 'none') {
+      event.preventDefault();
+      switchTab(SHORTCUT_TABS[index]);
+    }
   });
 }
 
@@ -24,6 +55,11 @@ export function switchTab(tabName) {
   });
   
   setActiveTab(tabName);
+  try {
+    localStorage.setItem(LAST_TAB_KEY, tabName);
+  } catch (e) {
+    // 隐私模式下 localStorage 不可写时忽略
+  }
 
   // 绩效页打开时立即刷新，避免等下个 30 秒轮询
   if (tabName === 'performance' && typeof window.__okeRefreshPerformance === 'function') {

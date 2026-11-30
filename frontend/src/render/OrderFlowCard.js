@@ -107,7 +107,7 @@ export function renderOrderflow() {
             ${item.updated_at ? ` · 更新 ${new Date(item.updated_at).toLocaleTimeString('zh-CN')}` : ''}
           </div>
         ` : `
-          <div style="padding:16px 0;font-size:0.8rem;color:#f59e0b;">${item.reason || '暂无可用数据'}</div>
+          <div style="padding:16px 0;font-size:0.8rem;color:#f59e0b;">${item.reason || '暂无可用数据'}（订单流按配置间隔采样，通常 5 分钟内出现新数据）</div>
         `}
       </div>`;
   }).join('');

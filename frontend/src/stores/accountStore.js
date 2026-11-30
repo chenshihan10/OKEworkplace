@@ -28,6 +28,12 @@ async function get(path) {
     headers: authHeaders(),
   });
   if (res.status === 403) {
+    window.__okeSetHeaderAlert?.('auth', {
+      level: 'error',
+      text: '授权失效',
+      title: '本机 token 校验失败，请从桌面壳重新打开页面，或在设置中移除后重新授权',
+      tab: 'account',
+    });
     throw new Error('本机 token 校验失败，请从桌面壳重新打开页面');
   }
   if (!res.ok) throw new Error(`${path} 返回 ${res.status}`);
@@ -39,6 +45,7 @@ export async function refreshAccount() {
   state.loading = true;
   try {
     state.status = await get('/status');
+    window.__okeSetHeaderAlert?.('auth', null);
     if (state.status.enabled && state.status.configured) {
       const [summary, positions, margin, fills, config, risk, reconciliation] = await Promise.all([
         get('/summary'),

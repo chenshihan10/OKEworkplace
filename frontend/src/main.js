@@ -156,6 +156,34 @@ function showToast(text, duration = 5000) {
   toastTimer = setTimeout(() => el.classList.remove('show'), duration);
 }
 
+// 顶部状态条告警：代理断开 / 数据停更 / 授权失效集中在这里，不再散落到各卡片
+const headerAlerts = new Map();
+const ALERT_ORDER = { error: 0, warn: 1, info: 2 };
+
+function renderHeaderAlerts() {
+  const box = document.querySelector('[data-header-alerts]');
+  if (!box) return;
+  const items = [...headerAlerts.entries()].sort((a, b) =>
+    (ALERT_ORDER[a[1].level] ?? 9) - (ALERT_ORDER[b[1].level] ?? 9));
+  box.innerHTML = items.map(([key, a]) =>
+    `<button type="button" class="header-alert ${a.level || 'error'}" data-alert-key="${key}" title="${a.title || a.text}">${a.text}</button>`
+  ).join('');
+  box.querySelectorAll('[data-alert-key]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const alert = headerAlerts.get(btn.getAttribute('data-alert-key'));
+      if (alert && alert.tab && typeof window.switchTab === 'function') window.switchTab(alert.tab);
+    });
+  });
+}
+
+function setHeaderAlert(key, alert) {
+  if (alert) headerAlerts.set(key, alert);
+  else headerAlerts.delete(key);
+  renderHeaderAlerts();
+}
+
+window.__okeSetHeaderAlert = setHeaderAlert;
+
 /** 后端进程运行时长：按 天/时/分/秒 展示，数据来自 /network/status */
 function formatUptime(seconds) {
   if (typeof seconds !== 'number' || seconds < 0 || Number.isNaN(seconds)) return '--';
@@ -207,6 +235,26 @@ function renderNetwork(data) {
   target.classList.toggle('real', isReal);
   target.classList.toggle('fallback', !isReal);
 
+  setHeaderAlert('offline', null);
+  if (isReal) {
+    setHeaderAlert('network', null);
+  } else {
+    // 启动首笔数据到位前先不闪告警，等 boot_check 结束再显示
+    const bootWaitMs = (network.boot_check_seconds || 10) * 1000;
+    const bootPending = !toastState.startupChecked
+      && (Date.now() - toastState.pageStartedAt) < bootWaitMs;
+    if (!bootPending) {
+      setHeaderAlert('network', {
+        level: 'error',
+        text: network.proxy_enabled ? '行情不可用' : '未检测到代理',
+        title: network.proxy_enabled
+          ? `已检测到代理（${proxyHostPort(network)}），但行情不可用，请确认代理已放行 OKX`
+          : '请先打开代理软件；如端口特殊，可在程序目录 proxy.txt 中填写端口',
+        tab: 'overview',
+      });
+    }
+  }
+
   // 中间态直接体现在 title 上：仍显示实时数据，但能看到最近一次更新距今多久
   const ageNote = typeof data.data_age_seconds === 'number' ? ` · 最近数据 ${data.data_age_seconds}s 前` : '';
   target.title = `出口: ${proxyExitText(data)}${ageNote}`;
@@ -237,11 +285,7 @@ function checkDataAvailability(network, snapshot) {
       return; // 刚启动，首笔数据还没到，先不判定
     } else {
       toastState.startupChecked = true;
-      if (!network.proxy_enabled) {
-        showToast('未检测到代理：请先打开代理软件；如端口特殊，可在程序目录 proxy.txt 中填写端口', 8000);
-      } else {
-        showToast(`已检测到代理（${proxyHostPort(network)}），但行情不可用，请确认代理已放行 OKX`, 8000);
-      }
+      // 行情/代理告警已由顶部状态条展示，这里不再弹 toast
     }
   }
 
@@ -251,10 +295,16 @@ function checkDataAvailability(network, snapshot) {
   if (age > staleAfter) {
     if (!toastState.staleNotified) {
       toastState.staleNotified = true;
-      showToast(`数据已停止更新（已 ${Math.floor(age)} 秒）`);
+      setHeaderAlert('stale', {
+        level: 'warn',
+        text: `数据停更 ${Math.floor(age)}s`,
+        title: '行情超过阈值未更新，请检查代理或网络连接',
+        tab: 'overview',
+      });
     }
   } else {
     toastState.staleNotified = false;
+    setHeaderAlert('stale', null);
   }
 }
 
@@ -265,6 +315,12 @@ function renderOffline(error) {
     status.textContent = `${fallbackDot} 后端离线`;
     status.classList.add('fallback');
   }
+  setHeaderAlert('offline', {
+    level: 'error',
+    text: '后端离线',
+    title: error.message || '无法连接本地服务',
+    tab: 'overview',
+  });
   const grid = document.querySelector('[data-market-grid]');
   if (grid) grid.innerHTML = `<article class="market-card skeleton">${error.message}</article>`;
 }
@@ -446,8 +502,44 @@ async function loadVersion() {
   }
 }
 
+// 顶栏吸顶：Tab 行始终可见；页头在滚动时压缩成紧凑一行
+function initStickyHeader() {
+  const header = document.querySelector('header');
+  const tabs = document.querySelector('.tabs');
+  if (!header || !tabs) return;
+  const root = document.documentElement;
+  const syncHeights = () => {
+    root.style.setProperty('--header-h', `${header.offsetHeight}px`);
+    root.style.setProperty('--tabs-h', `${tabs.offsetHeight}px`);
+  };
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(syncHeights);
+    ro.observe(header);
+    ro.observe(tabs);
+  }
+  // padding 过渡期间 ResizeObserver 可能只回调中间值，过渡结束与兜底定时各同步一次
+  header.addEventListener('transitionend', syncHeights);
+  syncHeights();
+  let compact = false;
+  const apply = () => {
+    const y = window.scrollY || window.pageYOffset || 0;
+    if (!compact && y > 32) {
+      compact = true;
+      header.classList.add('compact');
+      setTimeout(syncHeights, 200);
+    } else if (compact && y < 12) {
+      compact = false;
+      header.classList.remove('compact');
+      setTimeout(syncHeights, 200);
+    }
+  };
+  window.addEventListener('scroll', apply, { passive: true });
+  apply();
+}
+
 // 初始化
 function init() {
+  initStickyHeader();
   // 初始化订单模块
   initOrderCard();
   

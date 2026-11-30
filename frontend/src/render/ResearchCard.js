@@ -29,9 +29,9 @@ function table(headers, rows) {
 }
 
 function card(title, body, extra = '') {
-  return `<section style="background:${C.card};border:1px solid ${C.line};border-radius:10px;padding:0.9rem 1rem;margin-bottom:0.9rem;">
+  return `<section style="background:${C.card};border:1px solid ${C.line};border-radius:var(--card-radius,10px);padding:var(--card-pad,14px 16px);margin-bottom:0.9rem;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;">
-      <h3 style="margin:0;font-size:0.92rem;color:${C.text};">${title}</h3>${extra}
+      <h3 style="margin:0;font-size:var(--card-title-size,0.88rem);color:${C.text};">${title}</h3>${extra}
     </div>${body}</section>`;
 }
 
@@ -103,7 +103,7 @@ function sectionSymbols(d) {
 
 function sectionShadow(d) {
   const s = d.shadow || {};
-  if (!s.rows) return card('影子评分 vs 正式评分', `<div style="color:${C.sub};font-size:0.8rem;">暂无影子记录</div>`);
+  if (!s.rows) return card('影子评分 vs 正式评分', `<div style="color:${C.sub};font-size:0.8rem;">暂无影子记录：影子评分每 5 分钟采样一次，启动后约 5 分钟出现第一批数据。</div>`);
   const versions = Object.entries(s.versions || {})
     .sort((a, b) => Number(a[0]) - Number(b[0]))
     .map(([ver, v]) => [

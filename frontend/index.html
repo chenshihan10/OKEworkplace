@@ -27,6 +27,14 @@
       box-sizing: border-box;
     }
 
+    :root {
+      /* 卡片统一口径：内边距 / 圆角 / 标题层级 */
+      --card-pad: 14px 16px;
+      --card-radius: 10px;
+      --card-title-size: 0.88rem;
+      --card-sub-size: 0.72rem;
+    }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: #0f172a;
@@ -37,7 +45,7 @@
     /* 轻提示：从顶部滑入，贴在页头下方（不遮挡版本/数据源那一行），5 秒后向上收起 */
     .app-toast {
       position: fixed;
-      top: 76px;
+      top: calc(var(--header-h, 76px) + 8px);
       left: 50%;
       transform: translate(-50%, -120%);
       max-width: calc(100vw - 32px);
@@ -71,6 +79,45 @@
       position: sticky;
       top: 0;
       z-index: 100;
+      transition: padding 0.15s ease;
+    }
+
+    /* 滚动后压缩成紧凑的一行，不整条固定占高 */
+    header.compact {
+      padding: 0.35rem 1rem;
+    }
+
+    header.compact .header-title {
+      font-size: 1rem;
+    }
+
+    header.compact .network-status,
+    header.compact .app-version {
+      font-size: 0.72rem;
+      padding: 0.1rem 0.5rem;
+    }
+
+    header.compact .header-meta {
+      flex-direction: row;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.72rem;
+      white-space: nowrap;
+    }
+
+    header.compact .updated-time {
+      padding: 0.1rem 0.5rem;
+    }
+
+    header.compact .uptime,
+    header.compact .proxy-exit {
+      font-size: 0.7rem;
+    }
+
+    header.compact .proxy-exit {
+      max-width: 360px;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .header-left {
@@ -106,6 +153,44 @@
     .network-status.fallback {
       border-color: #f59e0b;
       background: rgba(245, 158, 11, 0.1);
+    }
+
+    /* 顶部告警区：代理断开 / 数据停更 / 授权失效集中在这里 */
+    .header-alerts {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .header-alert {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      line-height: 1.6;
+      cursor: pointer;
+      white-space: nowrap;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.5);
+      color: #f87171;
+    }
+
+    .header-alert.warn {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fbbf24;
+    }
+
+    .header-alert:hover {
+      filter: brightness(1.15);
+    }
+
+    header.compact .header-alert {
+      font-size: 0.68rem;
+      padding: 1px 7px;
     }
 
     .header-right {
@@ -170,6 +255,18 @@
       gap: 0.5rem;
       margin-bottom: 1.5rem;
       border-bottom: 2px solid #334155;
+      /* 吸顶：始终可见可点；高度由 JS 写入 --header-h，页头压缩时自动跟随 */
+      position: sticky;
+      top: var(--header-h, 76px);
+      z-index: 90;
+      background: #0f172a;
+      padding-top: 0.35rem;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .tabs::-webkit-scrollbar {
+      display: none;
     }
 
     .tab {
@@ -214,8 +311,8 @@
     .market-card {
       background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
       border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 1rem;
+      border-radius: var(--card-radius);
+      padding: var(--card-pad);
       transition: all 0.3s;
     }
 
@@ -693,6 +790,7 @@
       <span class="app-version" data-app-version title="当前运行版本">v--</span>
     </div>
     <div class="header-right">
+      <div class="header-alerts" data-header-alerts></div>
       <div class="header-meta">
         <div class="updated-time">更新: <span data-updated-at>--</span></div>
         <div class="uptime">运行: <span data-uptime>--</span></div>
