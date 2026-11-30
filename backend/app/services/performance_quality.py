@@ -4,7 +4,9 @@
 """
 from __future__ import annotations
 
+import json
 import random
+import zlib
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
@@ -349,6 +351,181 @@ class PerformanceQuality:
         }
 
 
+    # ── 风险视角：R 倍数 / 止损触发 / MFE-MAE / 成本 ──────────────
+
+    @staticmethod
+    def _stop_distance_pct(schema, blob):
+        """从既有特征快照取该笔的初始风险（止损距离%）；无快照返回 None。"""
+        if not blob:
+            return None
+        try:
+            payload = json.loads(zlib.decompress(blob))
+        except Exception:  # noqa: BLE001
+            return None
+        if schema == 2:
+            vol = payload.get("volatility") or {}
+            atr, mult = vol.get("atr_pct"), vol.get("stop_multiplier")
+        else:
+            ind = (payload.get("analysis") or {}).get("indicators") or {}
+            atr_raw, price = ind.get("atr14"), payload.get("price")
+            atr = (atr_raw / price * 100) if (atr_raw and price) else None
+            mult = None
+        if not atr:
+            return None
+        return round(float(atr) * float(mult or settings.atr_stop_multiplier), 4)
+
+    def risk_view(self) -> Dict:
+        """风险视角统计：全部用已落库字段，不新增采集。
+
+        R = 净收益 ÷ 初始风险；初始风险仅对存有特征快照的预测可算，
+        因此 R 部分会明确标注覆盖率。
+        """
+        cost_pct = 2 * (settings.verify_fee_rate + settings.verify_slippage_rate) * 100
+        with self._db._connect() as conn:  # noqa: SLF001  只读查询
+            raw = list(conn.execute(
+                "SELECT p.id, p.symbol, p.direction, r.horizon, r.gross_return, "
+                "r.net_return, r.mfe, r.mae, r.estimated_cost, "
+                "f.schema_version, f.payload_z "
+                "FROM predictions p JOIN prediction_results r ON r.prediction_id = p.id "
+                "LEFT JOIN prediction_features f ON f.prediction_id = p.id "
+                "WHERE r.outcome IN ('WIN','LOSS','FLAT')"
+            ))
+        rows = []
+        risk_cache: Dict[int, Optional[float]] = {}
+        for (pid, symbol, direction, horizon, gross, net, mfe, mae,
+             est_cost, schema, blob) in raw:
+            if pid not in risk_cache:
+                risk_cache[pid] = self._stop_distance_pct(schema, blob)
+            rows.append({
+                "prediction_id": pid, "symbol": symbol, "direction": direction,
+                "horizon": horizon, "gross": gross, "net": net,
+                "mfe": mfe, "mae": mae, "cost": est_cost,
+                "risk_pct": risk_cache[pid],
+            })
+        return self._risk_summary(rows, cost_pct)
+
+    def _risk_summary(self, rows: List[dict], cost_pct: float) -> Dict:
+        def dist(values: List[float]) -> Dict:
+            vals = sorted(values)
+            if not vals:
+                return {"p25": None, "p50": None, "p75": None, "p90": None, "mean": None}
+            return {
+                "p25": round(_percentile(vals, 25), 3),
+                "p50": round(_percentile(vals, 50), 3),
+                "p75": round(_percentile(vals, 75), 3),
+                "p90": round(_percentile(vals, 90), 3),
+                "mean": round(sum(vals) / len(vals), 3),
+            }
+
+        r_rows = [r for r in rows
+                  if r["risk_pct"] and r["net"] is not None and r["risk_pct"] > 0]
+        r_values = [r["net"] * 100 / r["risk_pct"] for r in r_rows]
+        edges = (-2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0)
+        labels = ["≤ -2R", "-2 ~ -1.5R", "-1.5 ~ -1R", "-1 ~ -0.5R", "-0.5 ~ 0R",
+                  "0 ~ 0.5R", "0.5 ~ 1R", "1 ~ 1.5R", "1.5 ~ 2R", "≥ 2R"]
+        counts = [0] * len(labels)
+        for value in r_values:
+            idx = 0
+            while idx < len(edges) and value > edges[idx]:
+                idx += 1
+            counts[idx] += 1
+        total_r = len(r_values)
+
+        triggered = [r for r in r_rows
+                     if r["mae"] is not None and r["mae"] * 100 >= r["risk_pct"]]
+        triggered_ids = {id(r) for r in triggered}
+        not_triggered = [r for r in r_rows if id(r) not in triggered_ids]
+        r_of = lambda items: [i["net"] * 100 / i["risk_pct"] for i in items]  # noqa: E731
+
+        by_horizon = []
+        for horizon in sorted({r["horizon"] for r in r_rows}):
+            group = [r for r in r_rows if r["horizon"] == horizon]
+            vals = r_of(group)
+            trig = [r for r in group
+                    if r["mae"] is not None and r["mae"] * 100 >= r["risk_pct"]]
+            by_horizon.append({
+                "horizon": horizon,
+                "samples": len(group),
+                "avg_r": round(sum(vals) / len(vals), 3) if vals else None,
+                "median_r": round(_percentile(sorted(vals), 50), 3) if vals else None,
+                "stop_trigger_rate_pct": round(len(trig) / len(group) * 100, 1) if group else None,
+            })
+
+        excursion = [r for r in rows if r["mfe"] is not None and r["mae"] is not None]
+        gross_values = [r["gross"] * 100 for r in rows if r["gross"] is not None]
+        total_gross = sum(gross_values)
+        total_abs_gross = sum(abs(v) for v in gross_values)
+        total_cost = cost_pct * len(gross_values)
+        positive_gross = sum(v for v in gross_values if v > 0)
+        mean_gross = total_gross / len(gross_values) if gross_values else None
+        wins = sum(1 for r in rows if r["net"] is not None and r["net"] > 0)
+        losses = sum(1 for r in rows if r["net"] is not None and r["net"] <= 0)
+
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "sample": {
+                "results": len(rows),
+                "r_available": len(r_rows),
+                "r_coverage_pct": round(len(r_rows) / len(rows) * 100, 1) if rows else None,
+            },
+            "r": {
+                "mean": round(sum(r_values) / len(r_values), 3) if r_values else None,
+                "median": round(_percentile(sorted(r_values), 50), 3) if r_values else None,
+                "p25": round(_percentile(sorted(r_values), 25), 3) if r_values else None,
+                "p75": round(_percentile(sorted(r_values), 75), 3) if r_values else None,
+                "p90": round(_percentile(sorted(r_values), 90), 3) if r_values else None,
+                "positive_share_pct": round(
+                    sum(1 for v in r_values if v > 0) / len(r_values) * 100, 1) if r_values else None,
+                "buckets": [
+                    {"label": label, "count": count,
+                     "share_pct": round(count / total_r * 100, 1) if total_r else 0}
+                    for label, count in zip(labels, counts)
+                ],
+                "note": "R = 净收益 ÷ 初始风险（止损距离）；仅存有特征快照的预测可算",
+            },
+            "stop": {
+                "samples": len(r_rows),
+                "triggered": len(triggered),
+                "trigger_rate_pct": round(len(triggered) / len(r_rows) * 100, 1) if r_rows else None,
+                "avg_r_triggered": round(
+                    sum(r_of(triggered)) / len(triggered), 3) if triggered else None,
+                "avg_r_not_triggered": round(
+                    sum(r_of(not_triggered)) / len(not_triggered), 3) if not_triggered else None,
+                "note": "以 MAE ≥ 止损距离 视为触发（路径口径，未还原分钟级顺序）",
+            },
+            "excursion": {
+                "samples": len(excursion),
+                "mfe_pct": dist([r["mfe"] * 100 for r in excursion]),
+                "mae_pct": dist([r["mae"] * 100 for r in excursion]),
+                "note": "MFE/MAE 为持有窗口内的最大有利/不利偏移，相对入场价；覆盖全部有路径数据的回验结果",
+            },
+            "cost": {
+                "per_trade_pct": round(cost_pct, 3),
+                "samples": len(gross_values),
+                "gross_le_cost_samples": sum(1 for v in gross_values if v <= cost_pct),
+                "gross_le_cost_share_pct": round(
+                    sum(1 for v in gross_values if v <= cost_pct)
+                    / len(gross_values) * 100, 1) if gross_values else None,
+                "total_cost_pct": round(total_cost, 1),
+                "total_gross_pct": round(total_gross, 1),
+                "cost_over_gross_pct": round(total_cost / abs(total_gross) * 100, 1)
+                if total_gross else None,
+                "cost_over_abs_gross_pct": round(total_cost / total_abs_gross * 100, 1)
+                if total_abs_gross else None,
+                "positive_gross_pct": round(positive_gross, 1),
+                "cost_over_positive_gross_pct": round(total_cost / positive_gross * 100, 1)
+                if positive_gross else None,
+                "mean_gross_pct": round(mean_gross, 3) if mean_gross is not None else None,
+                "note": "成本已从净收益中扣除；这里单独量化它占样本与毛收益的比例",
+            },
+            "by_horizon": by_horizon,
+            "win_rate_reference": {
+                "win_rate_pct": round(wins / (wins + losses) * 100, 1) if (wins + losses) else None,
+                "note": "仅作参考，不参与风险排序",
+            },
+        }
+
+
 def _direction_snapshot() -> list:
     try:
         from app.services.health_monitor import direction_monitor
@@ -368,3 +545,7 @@ def performance_quality_overview(schema: Optional[int] = 2,
 def performance_trend_view(days: int = 14, horizon: Optional[str] = None,
                            schema: Optional[int] = 2) -> Dict:
     return performance_quality.trend(days=days, horizon=horizon, schema=schema)
+
+
+def performance_risk_view() -> Dict:
+    return performance_quality.risk_view()

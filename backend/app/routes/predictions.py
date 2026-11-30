@@ -104,6 +104,12 @@ def performance_quality_view(schema: Optional[int] = 2,
     return performance_quality_overview(schema=schema, shadow_version=shadow_version)
 
 
+@router.get("/v3/performance/risk", summary="风险视角：R 倍数分布/止损触发/MFE-MAE/成本占比")
+def performance_risk():
+    from app.services.performance_quality import performance_risk_view
+    return performance_risk_view()
+
+
 @router.get("/v3/performance/trend", summary="准确率与净收益的按日趋势")
 def performance_trend(days: int = 14, horizon: Optional[str] = None,
                       schema: Optional[int] = 2):
