@@ -15,6 +15,7 @@ from typing import Dict, List, Optional
 
 from app.core.config import settings
 from app.services.account_store import AccountStore
+from app.services.credential_service import credential_service
 from app.services.okx_private_client import OKXPrivateClient, OKXPrivateError
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,8 @@ class AccountService:
                  orders_provider=None) -> None:
         self._store = store
         self._orders_provider = orders_provider
+        self._client_explicit = client is not None
+        self._credential_profile: Optional[str] = None
         self._client = client or OKXPrivateClient(
             settings.private_read_base_url or settings.oke_base_url,
             settings.private_read_api_key,
@@ -68,6 +71,35 @@ class AccountService:
         self._last_refresh_at: Optional[datetime] = None
         if store is not None:
             self._load_persisted()
+        self._sync_client()
+
+    def _sync_client(self) -> None:
+        """按当前启用的授权 profile 重建客户端；切换后清空内存视图，避免串号。"""
+        if self._client_explicit:
+            return
+        profile = credential_service.active_meta()
+        profile_id = profile.get("id") if profile else None
+        if profile_id == self._credential_profile:
+            return
+        switched = True  # 走到这里说明来源已变化（env↔profile、profile↔profile）
+        self._credential_profile = profile_id
+        creds = credential_service.active_credentials() if profile_id else None
+        if creds:
+            self._client = OKXPrivateClient(
+                settings.private_read_base_url or settings.oke_base_url,
+                creds["api_key"], creds["secret_key"], creds["passphrase"],
+            )
+        else:
+            self._client = OKXPrivateClient(
+                settings.private_read_base_url or settings.oke_base_url,
+                settings.private_read_api_key,
+                settings.private_read_secret_key.get_secret_value(),
+                settings.private_read_passphrase.get_secret_value(),
+            )
+        if switched:
+            self._cache = {"summary": None, "positions": None, "config": None}
+            self._resources = {name: self._blank_resource() for name in self.RESOURCES}
+            self._snapshot_at = {"summary": None, "positions": None}
 
     @property
     def store(self) -> AccountStore:
@@ -99,7 +131,7 @@ class AccountService:
 
     @property
     def enabled(self) -> bool:
-        return bool(settings.private_read_enabled)
+        return bool(settings.private_read_enabled or credential_service.has_active_profile())
 
     @property
     def configured(self) -> bool:
@@ -149,6 +181,7 @@ class AccountService:
 
     # ─── 摘要 ──────────────────────────────────────────
     def refresh_summary(self) -> Dict:
+        self._sync_client()
         reason = self._gate_reason()
         if reason:
             self._resources["summary"]["error"] = reason
@@ -190,6 +223,7 @@ class AccountService:
 
     # ─── 持仓 ──────────────────────────────────────────
     def refresh_positions(self) -> Dict:
+        self._sync_client()
         reason = self._gate_reason()
         if reason:
             self._resources["positions"]["error"] = reason
@@ -232,6 +266,7 @@ class AccountService:
 
     # ─── 账户配置 ──────────────────────────────────────
     def refresh_config(self) -> Dict:
+        self._sync_client()
         reason = self._gate_reason()
         if reason:
             self._resources["config"]["error"] = reason
@@ -263,6 +298,7 @@ class AccountService:
 
     # ─── 成交增量 ──────────────────────────────────────
     def sync_fills(self) -> Dict:
+        self._sync_client()
         reason = self._gate_reason()
         if reason:
             self._resources["fills"]["error"] = reason
@@ -362,6 +398,7 @@ class AccountService:
 
     # ─── 只读视图 ──────────────────────────────────────
     def status(self) -> Dict:
+        self._sync_client()
         gate = self._gate_reason()
         resources = {
             name: {
@@ -385,6 +422,10 @@ class AccountService:
             "enabled": self.enabled,
             "configured": self.configured,
             "key_suffix": self._client.key_suffix,
+            "authorization": {
+                "source": "profile" if self._credential_profile else "env",
+                "profile": credential_service.active_meta(),
+            },
             "reason": gate,
             "resources": resources,
             "updated_at": _now().isoformat() if available else None,

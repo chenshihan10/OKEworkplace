@@ -242,6 +242,263 @@
       user-select: text;
     }
 
+    /* 授权管理入口 */
+    .credential-entry {
+      padding: 0.3rem 0.75rem;
+      font-size: 0.78rem;
+      border-radius: 4px;
+      border: 1px solid #334155;
+      background: rgba(15, 23, 42, 0.6);
+      color: #cbd5e1;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .credential-entry:hover {
+      border-color: #3b82f6;
+      color: #fff;
+    }
+
+    .credential-entry.has-active {
+      border-color: rgba(16, 185, 129, 0.5);
+      color: #34d399;
+    }
+
+    header.compact .credential-entry {
+      font-size: 0.7rem;
+      padding: 0.15rem 0.5rem;
+    }
+
+    /* ===== API 授权弹层（连接交易所 / 授权管理） ===== */
+    .cred-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .cred-overlay[hidden] {
+      display: none;
+    }
+
+    .cred-panel {
+      width: 640px;
+      max-width: 96vw;
+      max-height: 88vh;
+      overflow-y: auto;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 20px 22px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+    }
+
+    .cred-panel h3 {
+      font-size: 1rem;
+      color: #f1f5f9;
+      margin-bottom: 4px;
+    }
+
+    .cred-sub {
+      font-size: 0.78rem;
+      color: #94a3b8;
+      margin-bottom: 14px;
+      line-height: 1.6;
+    }
+
+    .cred-section-title {
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      font-weight: 600;
+      margin: 16px 0 8px;
+    }
+
+    .cred-field {
+      margin-bottom: 10px;
+    }
+
+    .cred-field label {
+      display: block;
+      font-size: 0.76rem;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+
+    .cred-field input {
+      width: 100%;
+      padding: 8px 10px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      color: #e2e8f0;
+      font-size: 0.85rem;
+      font-family: inherit;
+    }
+
+    .cred-field input:focus {
+      outline: none;
+      border-color: #3b82f6;
+    }
+
+    .cred-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .cred-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .cred-btn {
+      padding: 8px 16px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #334155;
+      color: #e2e8f0;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+
+    .cred-btn.primary {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #fff;
+    }
+
+    .cred-btn.ghost {
+      background: transparent;
+    }
+
+    .cred-btn.danger {
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #f87171;
+      background: rgba(239, 68, 68, 0.08);
+    }
+
+    .cred-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .cred-disclaimer {
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      background: rgba(245, 158, 11, 0.08);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.76rem;
+      color: #fbbf24;
+      line-height: 1.65;
+    }
+
+    .cred-disclaimer label {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      margin-top: 8px;
+      color: #e2e8f0;
+      cursor: pointer;
+    }
+
+    .cred-msg {
+      margin-top: 10px;
+      font-size: 0.78rem;
+      border-radius: 6px;
+      padding: 8px 10px;
+      display: none;
+      line-height: 1.6;
+    }
+
+    .cred-msg.show {
+      display: block;
+    }
+
+    .cred-msg.error {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+    }
+
+    .cred-msg.ok {
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #6ee7b7;
+    }
+
+    .cred-profile {
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .cred-profile.active {
+      border-color: rgba(16, 185, 129, 0.55);
+      background: rgba(16, 185, 129, 0.06);
+    }
+
+    .cred-profile .cred-name {
+      font-size: 0.85rem;
+      color: #e2e8f0;
+      font-weight: 600;
+    }
+
+    .cred-profile .cred-meta {
+      font-size: 0.72rem;
+      color: #94a3b8;
+    }
+
+    .cred-badge {
+      font-size: 0.68rem;
+      border-radius: 999px;
+      padding: 1px 8px;
+      border: 1px solid currentColor;
+      white-space: nowrap;
+    }
+
+    .cred-badge.readonly { color: #60a5fa; }
+    .cred-badge.trade { color: #f59e0b; }
+    .cred-badge.nowithdraw { color: #34d399; }
+    .cred-badge.withdraw { color: #f87171; }
+    .cred-badge.active { color: #34d399; }
+
+    .cred-profile-actions {
+      margin-left: auto;
+      display: flex;
+      gap: 6px;
+    }
+
+    .cred-profile-actions button {
+      font-size: 0.72rem;
+      padding: 3px 9px;
+    }
+
+    .cred-empty {
+      font-size: 0.78rem;
+      color: #64748b;
+      padding: 6px 0 10px;
+    }
+
+    .cred-note {
+      font-size: 0.72rem;
+      color: #64748b;
+      margin-top: 12px;
+      line-height: 1.6;
+      word-break: break-all;
+    }
+
     /* ===== 主容器 ===== */
     main {
       max-width: 1600px;
@@ -314,6 +571,37 @@
       border-radius: var(--card-radius);
       padding: var(--card-pad);
       transition: all 0.3s;
+    }
+
+    /* 概览卡片：方向/分数/仓位常显，其余折叠 */
+    .card-more {
+      margin-top: 8px;
+      border-top: 1px solid #1e293b;
+      padding-top: 6px;
+    }
+
+    .card-more > summary {
+      cursor: pointer;
+      font-size: 0.74rem;
+      color: #64748b;
+      list-style: none;
+      user-select: none;
+    }
+
+    .card-more > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .card-more > summary::before {
+      content: '▸ ';
+    }
+
+    .card-more[open] > summary::before {
+      content: '▾ ';
+    }
+
+    .card-more > summary:hover {
+      color: #94a3b8;
     }
 
     .market-card:hover {
@@ -790,6 +1078,8 @@
       <span class="app-version" data-app-version title="当前运行版本">v--</span>
     </div>
     <div class="header-right">
+      <button type="button" class="credential-entry" data-credential-entry
+              title="API 凭证 / 授权管理">🔑 授权管理</button>
       <div class="header-alerts" data-header-alerts></div>
       <div class="header-meta">
         <div class="updated-time">更新: <span data-updated-at>--</span></div>
@@ -883,6 +1173,51 @@
       </table>
     </div>
   </main>
+
+  <!-- API 授权：首次「连接交易所」与后续「授权管理」共用同一个弹层 -->
+  <div id="cred-overlay" class="cred-overlay" hidden>
+    <div class="cred-panel" role="dialog" aria-modal="true" aria-labelledby="cred-title">
+      <h3 id="cred-title" data-cred-title>连接交易所</h3>
+      <p class="cred-sub" data-cred-sub></p>
+
+      <div data-cred-profiles></div>
+
+      <div class="cred-disclaimer" data-cred-disclaimer hidden>
+        <div>本程序只通过交易所 API 读取账户数据，不代您下单，也不会索取提现权限。凭证经 Windows DPAPI 加密后仅保存在本机（仅当前 Windows 用户可解密），正常退出仍保留密文；只有「移除授权」才会删除。</div>
+        <label><input type="checkbox" data-cred-accept>
+          我已阅读并同意上述说明，仅使用只读权限的 API Key。</label>
+      </div>
+
+      <div class="cred-section-title" data-cred-form-title>接入新的只读凭证</div>
+      <div class="cred-field">
+        <label>授权名称（可选）</label>
+        <input data-cred-name placeholder="例如：OKX 只读" autocomplete="off">
+      </div>
+      <div class="cred-field">
+        <label>API Key</label>
+        <input data-cred-key placeholder="OKX 后台生成的 API Key" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="cred-row">
+        <div class="cred-field">
+          <label>Secret Key</label>
+          <input data-cred-secret type="password" autocomplete="new-password">
+        </div>
+        <div class="cred-field">
+          <label>Passphrase</label>
+          <input data-cred-pass type="password" autocomplete="new-password">
+        </div>
+      </div>
+
+      <div class="cred-msg" data-cred-msg></div>
+
+      <div class="cred-actions">
+        <button type="button" class="cred-btn ghost" data-cred-skip>稍后再说（只读行情）</button>
+        <button type="button" class="cred-btn ghost" data-cred-close>关闭</button>
+        <button type="button" class="cred-btn primary" data-cred-submit>验证并启用</button>
+      </div>
+      <div class="cred-note" data-cred-storage></div>
+    </div>
+  </div>
 
   <!-- 开单模态框 -->
   <div id="order-modal" class="modal-overlay" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.6);z-index:1000;justify-content:center;align-items:center;">

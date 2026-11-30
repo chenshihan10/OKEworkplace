@@ -18,6 +18,7 @@ import { refreshAccount } from './stores/accountStore.js';
 import { renderAccount } from './render/AccountCard.js';
 import { refreshOrders, getRiskSettings, fetchRiskSettings, saveRiskSettings } from './stores/orderStore.js';
 import { initTabs } from './views/tabManager.js';
+import { initCredentials } from './views/CredentialView.js';
 
 const CONFIG = {
   refreshInterval: 1000,
@@ -240,15 +241,15 @@ function renderNetwork(data) {
     setHeaderAlert('network', null);
   } else {
     // 启动首笔数据到位前先不闪告警，等 boot_check 结束再显示
-    const bootWaitMs = (network.boot_check_seconds || 10) * 1000;
+    const bootWaitMs = (data.boot_check_seconds || 10) * 1000;
     const bootPending = !toastState.startupChecked
       && (Date.now() - toastState.pageStartedAt) < bootWaitMs;
     if (!bootPending) {
       setHeaderAlert('network', {
         level: 'error',
-        text: network.proxy_enabled ? '行情不可用' : '未检测到代理',
-        title: network.proxy_enabled
-          ? `已检测到代理（${proxyHostPort(network)}），但行情不可用，请确认代理已放行 OKX`
+        text: data.proxy_enabled ? '行情不可用' : '未检测到代理',
+        title: data.proxy_enabled
+          ? `已检测到代理（${proxyHostPort(data)}），但行情不可用，请确认代理已放行 OKX`
           : '请先打开代理软件；如端口特殊，可在程序目录 proxy.txt 中填写端口',
         tab: 'overview',
       });
@@ -581,6 +582,10 @@ function init() {
     setInterval(() => refreshAccount().then(renderAccount).catch(() => {}), 15000);
   };
   initAccountTab();
+  // 授权变化后（接入/切换/移除）重新判定实盘 Tab 是否展示
+  window.__okeInitAccountTab = initAccountTab;
+  // API 授权：首次启动打开「连接交易所」，之后由顶栏「授权管理」进入
+  initCredentials();
   
   // 添加呼吸动画
   const style = document.createElement('style');

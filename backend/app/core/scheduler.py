@@ -14,6 +14,71 @@ from app.services.order_flow_service import order_flow_service
 
 scheduler = BackgroundScheduler()
 
+ACCOUNT_JOB_IDS = ("account_refresh", "account_fills", "account_config", "account_prune")
+
+
+def sync_account_jobs() -> None:
+    """按当前授权状态注册/注销实盘只读任务。
+
+    无授权 profile 且未显式开启时，不注册任务，保持零外部请求；
+    运行中接入或移除授权时由凭证接口再次调用本函数。
+    """
+    if not scheduler.running:
+        return
+    from app.services.credential_service import credential_service
+
+    if not (settings.private_read_enabled or credential_service.has_active_profile()):
+        for job_id in ACCOUNT_JOB_IDS:
+            try:
+                scheduler.remove_job(job_id)
+            except Exception:  # noqa: BLE001 —— 任务不存在即视为已注销
+                pass
+        return
+
+    from app.services.account_service import get_account_service
+
+    account_service = get_account_service()
+    scheduler.add_job(
+        account_service.refresh_all,
+        "interval",
+        seconds=settings.account_poll_seconds,
+        id="account_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        next_run_time=datetime.now(timezone.utc) + timedelta(seconds=15),
+    )
+    scheduler.add_job(
+        account_service.sync_fills,
+        "interval",
+        seconds=settings.account_fills_poll_seconds,
+        id="account_fills",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        next_run_time=datetime.now(timezone.utc) + timedelta(seconds=30),
+    )
+    scheduler.add_job(
+        account_service.refresh_config,
+        "interval",
+        seconds=settings.account_config_poll_seconds,
+        id="account_config",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        next_run_time=datetime.now(timezone.utc) + timedelta(seconds=20),
+    )
+    scheduler.add_job(
+        account_service.prune,
+        "interval",
+        hours=6,
+        id="account_prune",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        next_run_time=datetime.now(timezone.utc) + timedelta(minutes=5),
+    )
+
 
 def stop_scheduler() -> None:
     """安全停止调度器，避免关闭时出现 'cannot schedule new futures after shutdown'"""
@@ -94,50 +159,8 @@ def start_scheduler() -> None:
             coalesce=True,
             next_run_time=datetime.now(timezone.utc) + timedelta(minutes=1),
         )
-    # 实盘只读：仅在显式开启时注册任务；未配置 Key 时服务内部直接跳过，不发请求
-    if settings.private_read_enabled:
-        from app.services.account_service import get_account_service
-        account_service = get_account_service()
-        scheduler.add_job(
-            account_service.refresh_all,
-            "interval",
-            seconds=settings.account_poll_seconds,
-            id="account_refresh",
-            replace_existing=True,
-            max_instances=1,
-            coalesce=True,
-            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=15),
-        )
-        scheduler.add_job(
-            account_service.sync_fills,
-            "interval",
-            seconds=settings.account_fills_poll_seconds,
-            id="account_fills",
-            replace_existing=True,
-            max_instances=1,
-            coalesce=True,
-            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=30),
-        )
-        scheduler.add_job(
-            account_service.refresh_config,
-            "interval",
-            seconds=settings.account_config_poll_seconds,
-            id="account_config",
-            replace_existing=True,
-            max_instances=1,
-            coalesce=True,
-            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=20),
-        )
-        scheduler.add_job(
-            account_service.prune,
-            "interval",
-            hours=6,
-            id="account_prune",
-            replace_existing=True,
-            max_instances=1,
-            coalesce=True,
-            next_run_time=datetime.now(timezone.utc) + timedelta(minutes=5),
-        )
+    # 实盘只读：按当前授权状态注册任务；无凭证时不注册，服务内部也会直接跳过
+    sync_account_jobs()
     # 自动备份：每 5 分钟检查一次；运行满 5 分钟首跑，之后按累计运行时长触发，数据无变化则跳过
     scheduler.add_job(
         backup_service.maybe_backup,

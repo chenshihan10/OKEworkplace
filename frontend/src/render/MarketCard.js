@@ -55,7 +55,7 @@ export function renderMarketCards(items, prices, signals, mtfItems = []) {
     // 波动率与仓位建议（v2.5.2：方向不再给交易门槛，重心转向风险度量）
     const pos = analysis.position || {};
     const posLine = pos.available
-      ? `<div style="font-size:0.72rem;color:#94a3b8;">波动 ${pos.vol_regime_label || "-"}（ATR ${pos.atr_pct}%） · 建议仓位 ≤ ${pos.suggested_position_pct ?? "-"}%</div>`
+      ? `<div style="font-size:0.78rem;color:#cbd5e1;">仓位建议: <strong style="color:#e2e8f0;">≤ ${pos.suggested_position_pct ?? "-"}%</strong><span style="color:#94a3b8;"> · ${pos.vol_regime_label || "-"}（ATR ${pos.atr_pct}%）</span></div>`
       : "";
 
     return `
@@ -80,25 +80,28 @@ export function renderMarketCards(items, prices, signals, mtfItems = []) {
           </div>
         </div>
 
-        <div class="metric-grid">
-          <div><label>${labels.bid}</label><strong>${fmtNumber(ticker.bid_px)}</strong></div>
-          <div><label>${labels.ask}</label><strong>${fmtNumber(ticker.ask_px)}</strong></div>
-          <div><label>${labels.macd}</label><strong>${fmtNumber(macd.diff)} / ${fmtNumber(macd.dea)}</strong></div>
-        </div>
-        ${mtfLine}
-        <!-- v2.2：标记价 / 指数价 -->
-        <div style="display:flex;gap:12px;margin-top:8px;font-size:0.75rem;color:#94a3b8;border-top:1px solid #1e293b;padding-top:6px;">
-          <span>标记价: <strong>${fmtNumber(analysis.mark_price)}</strong></span>
-          <span>指数价: <strong>${fmtNumber(analysis.index_price)}</strong></span>
-          <span>价差: <strong>${fmtNumber(analysis.mark_index_spread)}</strong></span>
-        </div>
-        <!-- v2.3：开单按钮 -->
-        <div style="margin-top:10px;text-align:right;border-top:1px solid #1e293b;padding-top:8px;">
-          <button onclick="window.__openOrderModal('${item.symbol}', ${ticker.price || 0})"
-                  style="padding:6px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:0.85rem;font-weight:600;">
-            📝 开单
-          </button>
-        </div>
+        <details class="card-more">
+          <summary>更多指标与操作</summary>
+          <div class="metric-grid">
+            <div><label>${labels.bid}</label><strong>${fmtNumber(ticker.bid_px)}</strong></div>
+            <div><label>${labels.ask}</label><strong>${fmtNumber(ticker.ask_px)}</strong></div>
+            <div><label>${labels.macd}</label><strong>${fmtNumber(macd.diff)} / ${fmtNumber(macd.dea)}</strong></div>
+          </div>
+          ${mtfLine}
+          <!-- v2.2：标记价 / 指数价 -->
+          <div style="display:flex;gap:12px;margin-top:8px;font-size:0.75rem;color:#94a3b8;border-top:1px solid #1e293b;padding-top:6px;">
+            <span>标记价: <strong>${fmtNumber(analysis.mark_price)}</strong></span>
+            <span>指数价: <strong>${fmtNumber(analysis.index_price)}</strong></span>
+            <span>价差: <strong>${fmtNumber(analysis.mark_index_spread)}</strong></span>
+          </div>
+          <!-- v2.3：开单按钮 -->
+          <div style="margin-top:10px;text-align:right;border-top:1px solid #1e293b;padding-top:8px;">
+            <button onclick="window.__openOrderModal('${item.symbol}', ${ticker.price || 0})"
+                    style="padding:6px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:0.85rem;font-weight:600;">
+              📝 开单
+            </button>
+          </div>
+        </details>
       </article>
     `;
   }).join("");

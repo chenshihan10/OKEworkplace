@@ -73,10 +73,13 @@ def _setup_logging() -> None:
     """应用日志按天轮转（保留 14 天），并接管未捕获异常。"""
     try:
         _APP_LOG_DIR.mkdir(parents=True, exist_ok=True)
+        from app.core.redact import redact_filter
+
         handler = logging.handlers.TimedRotatingFileHandler(
             _APP_LOG_FILE, when="midnight", backupCount=14, encoding="utf-8"
         )
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        handler.addFilter(redact_filter)  # 密钥脱敏：已登记凭证只留前后四位
         root = logging.getLogger()
         root.setLevel(logging.INFO)
         if not any(isinstance(h, logging.handlers.TimedRotatingFileHandler)

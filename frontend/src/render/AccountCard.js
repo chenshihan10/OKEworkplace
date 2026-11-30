@@ -62,15 +62,23 @@ function statusBar(status) {
     return `<div style="font-size:0.8rem;color:${MUTED};">正在读取账户配置状态…</div>`;
   }
   if (!status.enabled) {
-    return notice('实盘只读未启用。在测试版 .env 设置 OKE_PRIVATE_READ_ENABLED=true 并填写只读子账户 Key 后重启；未启用时后端不注册任务、不发起任何外部请求。');
+    return notice('实盘只读未启用。点击顶部「授权管理」接入只读 API Key（推荐），或在测试版 .env 设置 OKE_PRIVATE_READ_ENABLED=true 后重启；未启用时后端不注册任务、不发起任何外部请求。');
   }
   if (!status.configured) {
-    return notice('实盘只读已启用，但未配置 API Key（OKE_PRIVATE_READ_API_KEY / SECRET_KEY / PASSPHRASE）。配置后无需改代码，下一轮刷新即出真实数据。');
+    return notice('已启用实盘只读，但未取得可用凭证。请在顶部「授权管理」接入只读 API Key，或在 .env 填写 OKE_PRIVATE_READ_API_KEY / SECRET_KEY / PASSPHRASE；下一轮刷新即出真实数据。');
   }
+  const auth = status.authorization || {};
+  const profile = auth.profile || {};
+  const labelColors = { '只读': '#60a5fa', '可交易': AMBER, '无提现': GREEN };
+  const labels = (profile.labels || [])
+    .map((label) => badge(label, labelColors[label] || MUTED)).join('');
+  const withdrawWarn = profile.permissions && profile.permissions.withdraw
+    ? badge('含提现权限', RED) : '';
   const stale = Object.values(status.resources || {}).some((item) => item.stale);
   return `
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.78rem;color:${MUTED};">
-      ${badge('只读连接', GREEN)}
+      ${badge(auth.source === 'profile' ? '本机授权' : '环境变量凭证', GREEN)}
+      ${labels}${withdrawWarn}
       <span>Key 尾号 ${esc(status.key_suffix || '----')}</span>
       <span>· 后端每 30 秒刷新，页面每 15 秒读取缓存</span>
       ${stale ? badge('部分数据过期，展示上次成功值', AMBER) : ''}
