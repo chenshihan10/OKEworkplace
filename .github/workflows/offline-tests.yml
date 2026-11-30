@@ -6,7 +6,7 @@ on:
 
 jobs:
   pytest:
-    name: pytest (offline)
+    name: pytest (offline + integration)
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -24,10 +24,49 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r backend/requirements.txt
 
-      - name: Install pytest
-        run: python -m pip install "pytest>=8,<10"
+      - name: Install test dependencies
+        run: python -m pip install "pytest>=8,<10" "pytest-cov>=5" requests
 
-      # 只跑 backend/tests：全部离线，不启动服务器、不访问外网。
-      # 根目录 tests/test_integration.py 需要本地服务在跑，不纳入 CI。
-      - name: Run offline tests
-        run: python -m pytest backend/tests -q
+      # 离线用例 + 核心模块覆盖率门槛（verify_rules / position_sizing /
+      # performance_quality / db_store / sqlite_migrations 均需 ≥70%）
+      - name: Run offline tests with coverage
+        run: |
+          python -m pytest backend/tests -q --cov=backend/app --cov-report=json:coverage.json --cov-report=term
+          python backend/tests/coverage_gate.py coverage.json
+
+      # 集成链路：临时数据目录 + 禁用调度器，不碰真实数据、不访问私有接口
+      - name: Start API for integration tests
+        shell: pwsh
+        run: |
+          $env:OKE_DISABLE_SCHEDULER = '1'
+          $env:OKE_LOCAL_TOKEN = 'ci-token'
+          $env:OKE_DATA_DIR = Join-Path $env:RUNNER_TEMP 'oke-data'
+          New-Item -ItemType Directory -Force $env:OKE_DATA_DIR | Out-Null
+          $proc = Start-Process python -ArgumentList '-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8000','--log-level','warning' -WorkingDirectory backend -PassThru
+          $proc.Id | Out-File (Join-Path $env:RUNNER_TEMP 'oke-api.pid')
+          $ready = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try {
+              $health = Invoke-RestMethod 'http://127.0.0.1:8000/health' -TimeoutSec 2
+              if ($health.status -eq 'ok') { $ready = $true; break }
+            } catch {
+              Start-Sleep -Seconds 1
+            }
+          }
+          if (-not $ready) { throw 'API 未在 60 秒内就绪' }
+
+      - name: Run integration tests
+        env:
+          OKE_CI_BASE_URL: http://127.0.0.1:8000
+          OKE_CI_TOKEN: ci-token
+        run: python -m pytest backend/tests/test_integration_http.py -q
+
+      - name: Stop API
+        if: always()
+        shell: pwsh
+        run: |
+          $pidFile = Join-Path $env:RUNNER_TEMP 'oke-api.pid'
+          if (Test-Path $pidFile) {
+            $apiPid = Get-Content $pidFile
+            Stop-Process -Id $apiPid -Force -ErrorAction SilentlyContinue
+          }
