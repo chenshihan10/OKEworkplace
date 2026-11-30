@@ -114,7 +114,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='..\\程序图标.ico',
+    icon=str(_Path(SPECPATH).parent / '程序图标.ico'),
 )
 
 coll = COLLECT(
