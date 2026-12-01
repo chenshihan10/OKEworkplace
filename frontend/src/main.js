@@ -227,6 +227,20 @@ function renderNetwork(data) {
     if (line) line.classList.toggle('is-direct', !data.proxy);
   }
 
+  // 设置窗「出口代理」页：检测方式与数据新鲜度
+  const sourceEl = document.querySelector('[data-proxy-source]');
+  if (sourceEl) {
+    sourceEl.textContent = data.proxy
+      ? (PROXY_SOURCE_LABELS[data.proxy_source] || data.proxy_source || '代理')
+      : '直连（未使用代理）';
+  }
+  const ageEl = document.querySelector('[data-proxy-age]');
+  if (ageEl) {
+    ageEl.textContent = typeof data.data_age_seconds === 'number'
+      ? `最近数据 ${data.data_age_seconds}s 前`
+      : '--';
+  }
+
   const realDot = '\u{1F7E2}';
   const fallbackDot = '\u{1F7E1}';
   const isReal = data.data_source === 'REAL';
@@ -574,30 +588,17 @@ function initDiagnosticsExport() {
   });
 }
 
-// 口径说明与「关于」：静态口径 + 本机版本/数据位置/免责声明确认记录
+// 设置小窗：左侧导航切换口径 / 关于 / 授权管理 / 诊断 / 出口代理
 function initInfoPanels() {
-  const method = document.getElementById('methodology-overlay');
-  const about = document.getElementById('about-overlay');
+  const settings = document.getElementById('settings-overlay');
+  if (!settings) return;
+  const navItems = Array.from(settings.querySelectorAll('[data-settings-tab]'));
+  const sections = Array.from(settings.querySelectorAll('[data-settings-section]'));
   const apiHeaders = () => {
     const headers = {};
     if (window.__OKE_TOKEN) headers['x-oke-token'] = window.__OKE_TOKEN;
     return headers;
   };
-  const open = (node) => { if (node) node.hidden = false; };
-  const close = (node) => { if (node) node.hidden = true; };
-
-  document.querySelector('[data-methodology-entry]')?.addEventListener('click', () => open(method));
-  document.querySelector('[data-methodology-close]')?.addEventListener('click', () => close(method));
-  document.querySelector('[data-about-close]')?.addEventListener('click', () => close(about));
-  [method, about].forEach((node) => {
-    node?.addEventListener('click', (event) => { if (event.target === node) close(node); });
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    if (method && !method.hidden) close(method);
-    if (about && !about.hidden) close(about);
-  });
-
   const setText = (selector, text) => {
     const node = document.querySelector(selector);
     if (node) node.textContent = text;
@@ -607,8 +608,7 @@ function initInfoPanels() {
     /^[A-Za-z]:\\Users\\[^\\]+\\AppData\\Local/i, '%LOCALAPPDATA%',
   );
 
-  document.querySelector('[data-about-entry]')?.addEventListener('click', async () => {
-    open(about);
+  const loadAbout = async () => {
     setText('[data-about-version]', '读取中…');
     setText('[data-about-data-dir]', '读取中…');
     setText('[data-about-storage]', '读取中…');
@@ -638,6 +638,58 @@ function initInfoPanels() {
       setText('[data-about-data-dir]', error.message);
       setText('[data-about-storage]', '—');
     }
+  };
+
+  const loadCredSummary = async () => {
+    setText('[data-settings-cred-state]', '读取中…');
+    setText('[data-settings-cred-count]', '读取中…');
+    setText('[data-settings-cred-storage]', '读取中…');
+    try {
+      const res = await fetch('/api/v3/credentials', { headers: apiHeaders(), cache: 'no-store' });
+      if (!res.ok) throw new Error('需要从桌面程序内打开');
+      const cred = await res.json();
+      setText('[data-settings-cred-state]', cred.has_active ? '已接入只读凭证' : '未接入（仅行情）');
+      setText('[data-settings-cred-count]', `${(cred.profiles || []).length} 套`);
+      setText('[data-settings-cred-storage]', `${prettyPath(cred.storage_dir) || '--'}（Windows DPAPI）`);
+    } catch (error) {
+      setText('[data-settings-cred-state]', '读取失败');
+      setText('[data-settings-cred-count]', '—');
+      setText('[data-settings-cred-storage]', error.message);
+    }
+  };
+
+  const loadProxy = async () => {
+    setText('[data-proxy-source]', '检测中…');
+    try {
+      const data = await fetchNetworkStatus();
+      if (data) renderNetwork(data);
+    } catch (error) {
+      setText('[data-proxy-source]', '检测失败');
+    }
+  };
+
+  const show = (key) => {
+    navItems.forEach((btn) => btn.classList.toggle('active', btn.dataset.settingsTab === key));
+    sections.forEach((sec) => sec.classList.toggle('active', sec.dataset.settingsSection === key));
+    if (key === 'about') loadAbout();
+    if (key === 'credentials') loadCredSummary();
+    if (key === 'proxy') loadProxy();
+  };
+  const open = (key = 'methodology') => {
+    settings.hidden = false;
+    show(key);
+  };
+  const close = () => { settings.hidden = true; };
+
+  document.querySelector('[data-settings-entry]')?.addEventListener('click', () => open());
+  document.querySelector('[data-settings-close]')?.addEventListener('click', close);
+  settings.addEventListener('click', (event) => { if (event.target === settings) close(); });
+  navItems.forEach((btn) => btn.addEventListener('click', () => show(btn.dataset.settingsTab)));
+  settings.querySelector('[data-proxy-refresh]')?.addEventListener('click', loadProxy);
+  // 打开授权弹层时收起设置，避免两层叠加
+  settings.querySelector('[data-credential-entry]')?.addEventListener('click', close);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !settings.hidden) close();
   });
 }
 
@@ -686,7 +738,7 @@ function init() {
   initAccountTab();
   // 授权变化后（接入/切换/移除）重新判定实盘 Tab 是否展示
   window.__okeInitAccountTab = initAccountTab;
-  // API 授权：首次启动打开「连接交易所」，之后由顶栏「授权管理」进入
+  // API 授权：首次启动打开「连接交易所」，之后由顶栏「设置 → 授权管理」进入
   initCredentials();
   initDiagnosticsExport();
   initInfoPanels();
