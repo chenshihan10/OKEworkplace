@@ -574,6 +574,73 @@ function initDiagnosticsExport() {
   });
 }
 
+// 口径说明与「关于」：静态口径 + 本机版本/数据位置/免责声明确认记录
+function initInfoPanels() {
+  const method = document.getElementById('methodology-overlay');
+  const about = document.getElementById('about-overlay');
+  const apiHeaders = () => {
+    const headers = {};
+    if (window.__OKE_TOKEN) headers['x-oke-token'] = window.__OKE_TOKEN;
+    return headers;
+  };
+  const open = (node) => { if (node) node.hidden = false; };
+  const close = (node) => { if (node) node.hidden = true; };
+
+  document.querySelector('[data-methodology-entry]')?.addEventListener('click', () => open(method));
+  document.querySelector('[data-methodology-close]')?.addEventListener('click', () => close(method));
+  document.querySelector('[data-about-close]')?.addEventListener('click', () => close(about));
+  [method, about].forEach((node) => {
+    node?.addEventListener('click', (event) => { if (event.target === node) close(node); });
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (method && !method.hidden) close(method);
+    if (about && !about.hidden) close(about);
+  });
+
+  const setText = (selector, text) => {
+    const node = document.querySelector(selector);
+    if (node) node.textContent = text;
+  };
+  // 家目录路径在界面里缩写，避免把本机用户名带进截图/演示
+  const prettyPath = (value) => String(value || '').replace(
+    /^[A-Za-z]:\\Users\\[^\\]+\\AppData\\Local/i, '%LOCALAPPDATA%',
+  );
+
+  document.querySelector('[data-about-entry]')?.addEventListener('click', async () => {
+    open(about);
+    setText('[data-about-version]', '读取中…');
+    setText('[data-about-data-dir]', '读取中…');
+    setText('[data-about-storage]', '读取中…');
+    setText('[data-about-disclaimer-version]', '读取中…');
+    setText('[data-about-disclaimer-state]', '读取中…');
+    setText('[data-about-disclaimer-time]', '读取中…');
+    try {
+      const [envRes, credRes] = await Promise.all([
+        fetch('/api/v3/diagnostics/environment', { headers: apiHeaders(), cache: 'no-store' }),
+        fetch('/api/v3/credentials', { headers: apiHeaders(), cache: 'no-store' }),
+      ]);
+      if (!envRes.ok || !credRes.ok) throw new Error('需要从桌面程序内打开');
+      const env = await envRes.json();
+      const cred = await credRes.json();
+      setText('[data-about-version]', env.app_version || '--');
+      setText('[data-about-app-dir]', '%LOCALAPPDATA%\\Programs\\OKEworkplace（以快捷方式属性为准）');
+      setText('[data-about-data-dir]', prettyPath(env.data_dir) || '--');
+      setText('[data-about-storage]', `${prettyPath(cred.storage_dir) || '--'}（Windows DPAPI）`);
+      const disclaimer = cred.disclaimer || {};
+      setText('[data-about-disclaimer-version]', disclaimer.version || '--');
+      setText('[data-about-disclaimer-state]', disclaimer.accepted ? '已确认' : '未确认');
+      setText('[data-about-disclaimer-time]', disclaimer.accepted_at
+        ? new Date(disclaimer.accepted_at).toLocaleString('zh-CN')
+        : '—');
+    } catch (error) {
+      setText('[data-about-version]', '读取失败');
+      setText('[data-about-data-dir]', error.message);
+      setText('[data-about-storage]', '—');
+    }
+  });
+}
+
 function init() {
   initStickyHeader();
   // 初始化订单模块
@@ -622,6 +689,7 @@ function init() {
   // API 授权：首次启动打开「连接交易所」，之后由顶栏「授权管理」进入
   initCredentials();
   initDiagnosticsExport();
+  initInfoPanels();
   
   // 添加呼吸动画
   const style = document.createElement('style');

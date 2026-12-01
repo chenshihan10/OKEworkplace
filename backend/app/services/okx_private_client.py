@@ -65,11 +65,13 @@ class OKXPrivateError(RuntimeError):
     """
 
     def __init__(self, message: str, code: str = "", category: str = "business",
-                 http_status: Optional[int] = None) -> None:
+                 http_status: Optional[int] = None,
+                 server_date: Optional[str] = None) -> None:
         super().__init__(message)
         self.code = code
         self.category = category
         self.http_status = http_status
+        self.server_date = server_date
 
     @property
     def is_auth_error(self) -> bool:
@@ -213,6 +215,7 @@ class OKXPrivateClient:
                 raise OKXPrivateError(
                     f"OKX 业务错误 {code}: {message}",
                     code=code, category=category, http_status=response.status_code,
+                    server_date=(getattr(response, "headers", {}) or {}).get("Date"),
                 )
 
             logger.info("private GET %s ok in %dms", path, elapsed_ms)

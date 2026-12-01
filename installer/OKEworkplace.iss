@@ -7,7 +7,7 @@
 ; - 卸载时单独询问是否删除运行数据与授权凭证，默认保留。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.5.2.0"
+  #define MyAppVersion "2.5.3"
 #endif
 
 #define MyAppName "OKEworkplace"

@@ -199,7 +199,13 @@ async function submit() {
     const hint = detail && typeof detail === 'object' ? detail.error : null;
     if (hint) {
       const code = hint.code ? `（错误码 ${hint.code}）` : '';
-      showMsg('error', `${hint.message || '验证失败'} ${hint.next_step || ''}${code}`.trim());
+      const extra = [];
+      if (hint.category === 'ip' && hint.exit_ip) extra.push(`检测到的本机出口 IP：${hint.exit_ip}`);
+      if (hint.category === 'clock' && hint.offset_seconds != null) {
+        extra.push(`本机与服务器相差约 ${Math.abs(hint.offset_seconds)} 秒`);
+      }
+      const suffix = extra.length ? ` ${extra.join('；')}。` : '';
+      showMsg('error', `${hint.message || '验证失败'} ${hint.next_step || ''}${suffix}${code}`.trim());
     } else {
       showMsg('error', typeof detail === 'string' ? detail : (error.message || '验证失败'));
     }

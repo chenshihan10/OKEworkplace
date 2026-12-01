@@ -17,6 +17,7 @@ from app.core.redact import SecretRedactFilter  # noqa: E402
 from app.services.credential_service import (  # noqa: E402
     CredentialError,
     CredentialService,
+    _clock_offset_seconds,
     classify_error,
     dpapi_protect,
     dpapi_unprotect,
@@ -81,6 +82,31 @@ def test_classify_error_categories():
     assert classify_error(ValueError("boom"))["category"] == "other"
     guide = classify_error(OKXPrivateError("x", code="50102", category="clock"))
     assert guide["next_step"] and guide["message"]
+
+
+def test_classify_error_includes_exit_ip_and_clock_offset():
+    ip_info = classify_error(
+        OKXPrivateError("x", code="50110", category="auth"), exit_ip="203.0.113.9"
+    )
+    assert ip_info["exit_ip"] == "203.0.113.9"
+    assert "203.0.113.9" in ip_info["message"]
+
+    clock = classify_error(
+        OKXPrivateError("x", code="50102", category="clock"), offset_seconds=-42
+    )
+    assert clock["offset_seconds"] == -42
+    assert "42 秒" in clock["message"]
+
+
+def test_clock_offset_from_server_date():
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    server = datetime.now(timezone.utc) - timedelta(seconds=30)
+    exc = OKXPrivateError("x", code="50102", category="clock",
+                          server_date=format_datetime(server, usegmt=True))
+    assert 28 <= _clock_offset_seconds(exc) <= 32
+    assert _clock_offset_seconds(OKXPrivateError("x")) is None
 
 
 # ─── profile 生命周期 ────────────────────────────────

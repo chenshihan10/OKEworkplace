@@ -310,6 +310,46 @@
       line-height: 1.6;
     }
 
+    .info-text {
+      margin: 6px 0 10px;
+      color: #cbd5e1;
+      font-size: 0.78rem;
+      line-height: 1.7;
+    }
+
+    .info-text code {
+      color: #93c5fd;
+      background: rgba(15, 23, 42, 0.6);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .info-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 6px 0 12px;
+      font-size: 0.78rem;
+    }
+
+    .info-table th,
+    .info-table td {
+      text-align: left;
+      padding: 6px 8px;
+      border-bottom: 1px solid #334155;
+      vertical-align: top;
+      word-break: break-all;
+    }
+
+    .info-table th {
+      width: 28%;
+      color: #94a3b8;
+      font-weight: 500;
+    }
+
+    .info-table td {
+      color: #e2e8f0;
+    }
+
     .cred-section-title {
       font-size: 0.8rem;
       color: #cbd5e1;
@@ -1078,6 +1118,10 @@
       <span class="app-version" data-app-version title="当前运行版本">v--</span>
     </div>
     <div class="header-right">
+      <button type="button" class="credential-entry" data-methodology-entry
+              title="指标口径说明（R / MFE / MAE）">📘 口径</button>
+      <button type="button" class="credential-entry" data-about-entry
+              title="关于、数据位置与免责声明确认记录">ℹ 关于</button>
       <button type="button" class="credential-entry" data-credential-entry
               title="API 凭证 / 授权管理">🔑 授权管理</button>
       <button type="button" class="credential-entry" data-diagnostics-export
@@ -1185,7 +1229,7 @@
       <div data-cred-profiles></div>
 
       <div class="cred-disclaimer" data-cred-disclaimer hidden>
-        <div>本程序只通过交易所 API 读取账户数据，不代您下单，也不会索取提现权限。凭证经 Windows DPAPI 加密后仅保存在本机（仅当前 Windows 用户可解密），正常退出仍保留密文；只有「移除授权」才会删除。</div>
+        <div>本程序只通过交易所 API 读取账户数据，不代您下单，不托管资金，也不索取提现权限；所有分析结果仅供参考，不构成投资建议。凭证经 Windows DPAPI 加密后仅保存在本机（仅当前 Windows 用户可解密），正常退出仍保留密文；只有「移除授权」才会删除。</div>
         <label><input type="checkbox" data-cred-accept>
           我已阅读并同意上述说明，仅使用只读权限的 API Key。</label>
       </div>
@@ -1218,6 +1262,79 @@
         <button type="button" class="cred-btn primary" data-cred-submit>验证并启用</button>
       </div>
       <div class="cred-note" data-cred-storage></div>
+    </div>
+  </div>
+
+  <!-- 口径说明：R / MFE / MAE 与统计版本 -->
+  <div id="methodology-overlay" class="cred-overlay" hidden>
+    <div class="cred-panel info-panel" role="dialog" aria-modal="true" aria-labelledby="methodology-title">
+      <h3 id="methodology-title">📘 口径说明</h3>
+      <p class="cred-sub">绩效与研究页的数字都按下面口径计算；不同版本的数据不会混算。</p>
+
+      <div class="cred-section-title">R 倍数</div>
+      <p class="info-text">
+        <code>R = 平仓净收益 ÷ 入场时的初始风险</code>。净收益已扣除往返成本；
+        初始风险按入场时的止损距离折算成权益比例。R = 1 表示赚到 1 倍初始风险，R = −1 表示亏掉 1 倍。
+      </p>
+      <p class="info-text">
+        初始风险只在保存了特征快照的预测上可算：新口径读取当时的 ATR% 与止损倍数；
+        旧记录使用当时默认参数。无法计算的样本不计入 R，页面会显示 R 覆盖率。
+      </p>
+
+      <div class="cred-section-title">MFE / MAE</div>
+      <p class="info-text">
+        MFE（最大有利偏移）：持仓窗口内价格朝有利方向走过的最远距离，相对入场价的百分比。
+        LONG 取窗口最高价，SHORT 取窗口最低价。
+      </p>
+      <p class="info-text">
+        MAE（最大不利偏移）：窗口内价格朝不利方向走过的最远距离，相对入场价的百分比。
+        LONG 取窗口最低价，SHORT 取窗口最高价。窗口包含入场当根，因此 MAE 通常 ≥ 0；
+        MFE 可以为负，表示窗口内从未出现有利偏移。
+      </p>
+
+      <div class="cred-section-title">成本与样本</div>
+      <p class="info-text">
+        往返成本默认按 0.14% 估算（双边手续费 + 滑点），页面同时给出成本占毛收益的比例。
+        样本不足或覆盖率偏低时只展示分布，不下结论。
+      </p>
+
+      <div class="cred-section-title">统计版本</div>
+      <p class="info-text">
+        当前绩效默认使用 <b>verify v2</b> / <b>schema 2</b>；影子评分使用 <b>shadow v2</b>。
+        旧口径数据保留在库中，但不会与当前口径混算。
+      </p>
+
+      <div class="cred-actions">
+        <button type="button" class="cred-btn primary" data-methodology-close>知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 关于：版本、数据位置与免责声明确认记录 -->
+  <div id="about-overlay" class="cred-overlay" hidden>
+    <div class="cred-panel info-panel" role="dialog" aria-modal="true" aria-labelledby="about-title">
+      <h3 id="about-title">ℹ 关于 OKEworkplace</h3>
+      <p class="cred-sub">本地行情分析与决策辅助工具 · 不自动下单 · 不托管资金 · 不构成投资建议</p>
+
+      <div class="cred-section-title">版本与位置</div>
+      <table class="info-table">
+        <tr><th>程序版本</th><td data-about-version>--</td></tr>
+        <tr><th>程序目录</th><td data-about-app-dir>--</td></tr>
+        <tr><th>运行数据</th><td data-about-data-dir>--</td></tr>
+        <tr><th>凭证存储</th><td data-about-storage>--</td></tr>
+      </table>
+
+      <div class="cred-section-title">免责声明确认</div>
+      <table class="info-table">
+        <tr><th>声明版本</th><td data-about-disclaimer-version>--</td></tr>
+        <tr><th>确认状态</th><td data-about-disclaimer-state>--</td></tr>
+        <tr><th>确认时间</th><td data-about-disclaimer-time>--</td></tr>
+      </table>
+      <p class="info-text">声明确认记录只保存在本机，不包含任何密钥信息。</p>
+
+      <div class="cred-actions">
+        <button type="button" class="cred-btn primary" data-about-close>关闭</button>
+      </div>
     </div>
   </div>
 

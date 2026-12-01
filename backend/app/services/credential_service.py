@@ -16,6 +16,7 @@ import os
 import uuid
 from ctypes import wintypes
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -121,7 +122,44 @@ def mask_secret(value: str) -> str:
     return f"{text[:4]}****{text[-4:]}"
 
 
-def classify_error(exc: Exception) -> Dict[str, str]:
+def _clock_offset_seconds(exc: Exception) -> Optional[int]:
+    """用 OKX 响应头 Date 估算本机与服务器的秒级偏差；拿不到时返回 None。"""
+    raw = getattr(exc, "server_date", None)
+    if not raw:
+        return None
+    try:
+        server = parsedate_to_datetime(raw)
+    except (TypeError, ValueError):
+        return None
+    if server.tzinfo is None:
+        server = server.replace(tzinfo=timezone.utc)
+    return int(round((datetime.now(timezone.utc) - server).total_seconds()))
+
+
+def _detect_exit_ip() -> str:
+    """仅在 IP 白名单错误时探测本机出口 IP；失败就留空，不阻塞验证流程。"""
+    try:
+        import requests
+
+        from app.services.oke_client import CA_BUNDLE, build_proxy_attempts
+    except Exception:  # noqa: BLE001
+        return ""
+    endpoints = ("https://api.ipify.org", "https://ifconfig.me/ip")
+    for proxies in build_proxy_attempts()[:3]:
+        for url in endpoints:
+            try:
+                resp = requests.get(url, timeout=3, proxies=proxies or None,
+                                    verify=CA_BUNDLE)
+                text = (resp.text or "").strip()
+                if resp.ok and 7 <= len(text) <= 64 and " " not in text:
+                    return text
+            except Exception:  # noqa: BLE001
+                continue
+    return ""
+
+
+def classify_error(exc: Exception, exit_ip: str = "",
+                   offset_seconds: Optional[int] = None) -> Dict[str, object]:
     code = str(getattr(exc, "code", "") or "")
     category = getattr(exc, "category", "")
     if code in IP_CODES or "IP" in str(exc).upper() and "WHITELIST" in str(exc).upper():
@@ -139,8 +177,16 @@ def classify_error(exc: Exception) -> Dict[str, str]:
     else:
         key = "other"
     guide = ERROR_GUIDES[key]
-    return {"category": key, "message": guide["message"],
-            "next_step": guide["next_step"], "code": code}
+    message = guide["message"]
+    next_step = guide["next_step"]
+    if key == "ip" and exit_ip:
+        message = f"{message} 检测到的本机出口 IP：{exit_ip}。"
+        next_step = f"在 OKX 后台把 {exit_ip} 加入该 Key 的白名单后重试。"
+    elif key == "clock" and offset_seconds is not None:
+        message = f"{message} 本机与服务器相差约 {abs(offset_seconds)} 秒。"
+    return {"category": key, "message": message, "next_step": next_step,
+            "code": code, "exit_ip": exit_ip if key == "ip" else "",
+            "offset_seconds": offset_seconds if key == "clock" else None}
 
 
 class CredentialService:
@@ -249,7 +295,12 @@ class CredentialService:
             payload = client.get("/api/v5/account/config")
         except OKXPrivateError as exc:
             logger.warning("credential test failed: code=%s category=%s", exc.code, exc.category)
-            return {"ok": False, "error": classify_error(exc)}
+            info = classify_error(exc)
+            if info.get("category") == "ip":
+                info = classify_error(exc, exit_ip=_detect_exit_ip())
+            elif info.get("category") == "clock":
+                info = classify_error(exc, offset_seconds=_clock_offset_seconds(exc))
+            return {"ok": False, "error": info}
         except Exception as exc:  # noqa: BLE001
             logger.warning("credential test error: %s", type(exc).__name__)
             return {"ok": False, "error": {"category": "network",

@@ -21,7 +21,7 @@ def test_migrate_legacy_data_moves_files_and_skips_existing(tmp_path, monkeypatc
     (data / "user_trades.db").write_bytes(b"new")  # 目标已存在时不覆盖
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", str(legacy / "OKEworkplace_v2.5.2.0.exe"), raising=False)
+    monkeypatch.setattr(sys, "executable", str(legacy / "OKEworkplace_v2.5.3.exe"), raising=False)
     monkeypatch.setattr(paths, "DATA_DIR", data)
 
     result = paths.migrate_legacy_data()

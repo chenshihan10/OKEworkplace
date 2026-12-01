@@ -34,7 +34,13 @@ Thumbs.db
 
 # User data
 backend/data/
+backend/backups/
+backend/logs/
 *.docx
+
+# 本地临时产物
+.trae-html-share-packages/
+/*.zip
 
 # Build artifacts
 OKEworkplace.exe

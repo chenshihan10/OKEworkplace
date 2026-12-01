@@ -62,10 +62,10 @@ function statusBar(status) {
     return `<div style="font-size:0.8rem;color:${MUTED};">正在读取账户配置状态…</div>`;
   }
   if (!status.enabled) {
-    return notice('实盘只读未启用。点击顶部「授权管理」接入只读 API Key（推荐），或在测试版 .env 设置 OKE_PRIVATE_READ_ENABLED=true 后重启；未启用时后端不注册任务、不发起任何外部请求。');
+    return notice('实盘只读未启用。点击顶部「授权管理」接入只读 API Key；未启用时后端不注册任务、不发起任何外部请求。');
   }
   if (!status.configured) {
-    return notice('已启用实盘只读，但未取得可用凭证。请在顶部「授权管理」接入只读 API Key，或在 .env 填写 OKE_PRIVATE_READ_API_KEY / SECRET_KEY / PASSPHRASE；下一轮刷新即出真实数据。');
+    return notice('已启用实盘只读，但未取得可用凭证。请在顶部「授权管理」接入只读 API Key；下一轮刷新即出真实数据。');
   }
   const auth = status.authorization || {};
   const profile = auth.profile || {};
