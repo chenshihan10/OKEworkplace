@@ -27,15 +27,28 @@ logger = logging.getLogger(__name__)
 
 DISCLAIMER_VERSION = "1.0"
 CRYPTPROTECT_UI_FORBIDDEN = 0x1
+# 安装级首次引导标记：放在程序目录，卸载时由安装包删除；重装后才会再次出现
+FIRST_RUN_MARKER = ".first_run_done"
 
-SIGNATURE_CODES = frozenset({"50101", "50111", "50113", "50114"})
+SIGNATURE_CODES = frozenset({"50111", "50113"})
 IP_CODES = frozenset({"50110"})
-CLOCK_CODES = frozenset({"50102"})
+CLOCK_CODES = frozenset({"50102", "50112"})
+ENVIRONMENT_CODES = frozenset({"50101"})
+PASSPHRASE_CODES = frozenset({"50104", "50105", "50114"})
+PERMISSION_CODES = frozenset({"50120"})
 
 ERROR_GUIDES = {
     "signature": {
-        "message": "签名错误：Key 与 Secret 不匹配，或 Key 属于不同环境（模拟盘 / 实盘）。",
-        "next_step": "重新复制同一套 Key / Secret / Passphrase，并确认与当前环境一致。",
+        "message": "签名/Key 校验失败：Key 与 Secret 不匹配，或 Key 已失效、抄写有误。",
+        "next_step": "重新复制同一批生成的 Key 与 Secret，确认没有多余空格或换行后重试。",
+    },
+    "environment": {
+        "message": "环境不匹配：该 Key 是模拟盘 Key，或与当前实盘环境不一致。",
+        "next_step": "本程序当前只支持实盘 API Key；请在 OKX 实盘账户下重新创建 Key。模拟盘 Key 需要 x-simulated-trading，暂未支持。",
+    },
+    "passphrase": {
+        "message": "Passphrase 不正确：与创建该 API Key 时设置的 Passphrase 不一致。",
+        "next_step": "重新填写创建 Key 时设置的 Passphrase（不是登录密码、资金密码或交易密码），注意不要带空格或换行。",
     },
     "ip": {
         "message": "IP 白名单不匹配：OKX 拒绝了本机出口 IP。",
@@ -46,8 +59,12 @@ ERROR_GUIDES = {
         "next_step": "打开 Windows「自动设置时间」同步一次后重试。",
     },
     "permission": {
-        "message": "权限不足：该 Key 缺少读取账户配置的权限。",
-        "next_step": "在 OKX 后台为该 Key 勾选「读取」权限后重试。",
+        "message": "权限不足：该 Key 缺少读取账户配置的权限（/api/v5/account/config 需要「读取」权限）。",
+        "next_step": "在 OKX 后台为该 Key 勾选「读取」（建议同时保留「交易」，但不要开提现），保存后重试。",
+    },
+    "auth_unknown": {
+        "message": "OKX 拒绝了鉴权，但没有返回可识别的错误码（可能是代理/WAF 返回的 401/403）。",
+        "next_step": "请依次核对：① Key 是否勾选「读取」权限；② 是否使用模拟盘 Key（本程序只支持实盘）；③ Passphrase 是否为创建 Key 时的值；④ IP 白名单是否包含当前代理出口 IP；⑤ Key/Secret 是否同一套。",
     },
     "network": {
         "message": "网络不可用：无法连接 OKX。",
@@ -162,11 +179,24 @@ def classify_error(exc: Exception, exit_ip: str = "",
                    offset_seconds: Optional[int] = None) -> Dict[str, object]:
     code = str(getattr(exc, "code", "") or "")
     category = getattr(exc, "category", "")
-    if code in IP_CODES or "IP" in str(exc).upper() and "WHITELIST" in str(exc).upper():
+    http_status = getattr(exc, "http_status", None)
+    text = str(exc).upper()
+    if code in IP_CODES or "WHITELIST" in text:
         key = "ip"
     elif code in CLOCK_CODES or category == "clock":
         key = "clock"
-    elif code in SIGNATURE_CODES or category == "auth":
+    elif code in ENVIRONMENT_CODES or "ENVIRONMENT" in text:
+        key = "environment"
+    elif code in PASSPHRASE_CODES or "PASSPHRASE" in text:
+        key = "passphrase"
+    elif code in PERMISSION_CODES or "PERMISSION" in text:
+        key = "permission"
+    elif code in SIGNATURE_CODES or "SIGN" in text:
+        key = "signature"
+    elif http_status in (401, 403):
+        # 401/403 但响应体没有可识别业务码：不再武断归为“签名错误”
+        key = "auth_unknown"
+    elif category == "auth":
         key = "signature"
     elif category == "not_configured":
         key = "not_configured"
@@ -186,14 +216,19 @@ def classify_error(exc: Exception, exit_ip: str = "",
         message = f"{message} 本机与服务器相差约 {abs(offset_seconds)} 秒。"
     return {"category": key, "message": message, "next_step": next_step,
             "code": code, "exit_ip": exit_ip if key == "ip" else "",
-            "offset_seconds": offset_seconds if key == "clock" else None}
+            "offset_seconds": offset_seconds if key == "clock" else None,
+            "http_status": http_status}
 
 
 class CredentialService:
-    def __init__(self, root: Optional[str] = None) -> None:
-        from app.core.paths import resolve_credentials_root
+    def __init__(self, root: Optional[str] = None,
+                 install_root: Optional[str] = None) -> None:
+        from app.core.paths import app_dir, resolve_credentials_root
 
         self.root = Path(root) if root else resolve_credentials_root()
+        # 首次引导标记跟随「本次安装」而不是运行数据：重装后数据可能保留，
+        # 但程序目录会被卸载/覆盖，因此以程序目录作为安装边界。
+        self.install_root = Path(install_root) if install_root else app_dir()
         self.cred_dir = self.root / "credentials"
         self.meta_path = self.root / "profiles.json"
         self.prefs_path = self.root / "prefs.json"
@@ -221,6 +256,23 @@ class CredentialService:
 
     def _secret_path(self, profile_id: str) -> Path:
         return self.cred_dir / f"{profile_id}.bin"
+
+    # ─── 首次引导（安装级，每台机器每次安装只弹一次） ───
+    def _first_run_marker(self) -> Path:
+        return self.install_root / FIRST_RUN_MARKER
+
+    def first_run_pending(self) -> bool:
+        """本机本次安装是否尚未处理过「连接交易所」引导。"""
+        return not self._first_run_marker().exists()
+
+    def mark_first_run_handled(self) -> None:
+        """记录引导已处理；之后重启不再弹出，直到卸载重装。"""
+        try:
+            marker = self._first_run_marker()
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("done", encoding="utf-8")
+        except OSError as exc:
+            logger.warning("首次引导标记写入失败: %s", exc)
 
     # ─── 查询 ────────────────────────────────────────
     def has_active_profile(self) -> bool:
@@ -255,6 +307,7 @@ class CredentialService:
                 "accepted_at": prefs.get("accepted_at"),
             },
             "skipped_credentials": bool(prefs.get("skipped_credentials")),
+            "first_run_pending": self.first_run_pending(),
             "source": "profile" if meta.get("active") else "none",
         }
 
@@ -286,6 +339,10 @@ class CredentialService:
         if not (api_key and secret_key and passphrase):
             guide = ERROR_GUIDES["not_configured"]
             return {"ok": False, "error": {"category": "not_configured", **guide, "code": ""}}
+        # 先登记本次输入的三项，确保 OKX 返回的 msg 即使回显 Key 也会被日志脱敏
+        from app.core.redact import redact_filter
+        for value in (api_key, secret_key, passphrase):
+            redact_filter.register(value)
         client = OKXPrivateClient(
             settings.private_read_base_url or settings.oke_base_url,
             api_key, secret_key, passphrase, timeout_seconds=12,
@@ -357,6 +414,8 @@ class CredentialService:
         })
         meta["active"] = profile_id
         self._write_json(self.meta_path, meta)
+        # 已成功接入凭证，本次安装不必再展示首次引导
+        self.mark_first_run_handled()
         return {"id": profile_id, "labels": result.get("labels") or []}
 
     def activate(self, profile_id: str) -> None:
@@ -398,6 +457,8 @@ class CredentialService:
         prefs = self._prefs()
         prefs["skipped_credentials"] = True
         self._write_json(self.prefs_path, prefs)
+        # 选择跳过同样视为已处理首次引导，重启后不再弹出
+        self.mark_first_run_handled()
 
     def accept_disclaimer(self) -> None:
         prefs = self._prefs()

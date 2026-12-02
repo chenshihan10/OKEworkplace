@@ -34,8 +34,16 @@ SIGNED_GET_WHITELIST = frozenset({
     "/api/v5/trade/fills-history",
 })
 
-AUTH_ERROR_CODES = frozenset({"50111", "50113", "50114"})
-CLOCK_ERROR_CODES = frozenset({"50102"})
+AUTH_ERROR_CODES = frozenset({
+    "50101",  # Key 与当前环境（模拟盘/实盘）不匹配
+    "50104",  # Passphrase 为空
+    "50105",  # Passphrase 不正确
+    "50110",  # IP 不在白名单
+    "50111",  # Key 无效
+    "50113",  # 签名无效
+    "50114",  # Passphrase/授权无效
+})
+CLOCK_ERROR_CODES = frozenset({"50102", "50112"})
 RATE_LIMIT_ERROR_CODES = frozenset({"50011"})
 UNAVAILABLE_ERROR_CODES = frozenset({"50001", "50004"})
 
@@ -56,6 +64,29 @@ def _classify_code(code: str) -> str:
     if code in UNAVAILABLE_ERROR_CODES:
         return "unavailable"
     return "business"
+
+
+def _extract_error_payload(response) -> tuple:
+    """从 4xx/5xx 响应体提取 OKX 业务码与消息；非 JSON 或字段缺失时返回空串。
+
+    OKX 的鉴权错误在 HTTP 层统一返回 401，真正的 50101/50105/50110/50111/50113
+    等业务码在 body 里。不解析 body 会把 IP 白名单、Passphrase、环境不符全部
+    误判成签名错误，因此这里必须尽量取出 code/msg。
+    """
+    try:
+        payload = response.json()
+    except (ValueError, TypeError):
+        return "", ""
+    if not isinstance(payload, dict):
+        return "", ""
+    return str(payload.get("code") or ""), str(payload.get("msg") or "")
+
+
+def _safe_log_text(text: str, limit: int = 200) -> str:
+    """把服务端消息压成单行并截断；日志 handler 还会再走一次密钥脱敏。"""
+    from app.core.redact import redact_text
+
+    return redact_text(" ".join(str(text or "").split()))[:limit]
 
 
 class OKXPrivateError(RuntimeError):
@@ -172,10 +203,21 @@ class OKXPrivateClient:
 
             elapsed_ms = int((time.monotonic() - started) * 1000)
 
-            if response.status_code == 401 or response.status_code == 403:
+            if response.status_code in (401, 403):
+                code, server_msg = _extract_error_payload(response)
+                category = _classify_code(code) if code else "auth"
+                logger.warning(
+                    "private GET %s http=%d code=%s category=%s msg=%s",
+                    path, response.status_code, code, category,
+                    _safe_log_text(server_msg),
+                )
+                detail = f"（HTTP {response.status_code}）"
+                if code:
+                    detail = f"（HTTP {response.status_code}，OKX {code}: {server_msg}）"
                 raise OKXPrivateError(
-                    f"鉴权失败（HTTP {response.status_code}）",
-                    category="auth", http_status=response.status_code,
+                    f"鉴权失败{detail}", code=code, category=category,
+                    http_status=response.status_code,
+                    server_date=(getattr(response, "headers", {}) or {}).get("Date"),
                 )
             if response.status_code == 429:
                 raise OKXPrivateError(
@@ -210,8 +252,11 @@ class OKXPrivateClient:
             if code and code != "0":
                 category = _classify_code(code)
                 message = str(payload.get("msg") or "unknown")
-                logger.warning("private GET %s code=%s category=%s in %dms",
-                               path, code, category, elapsed_ms)
+                logger.warning(
+                    "private GET %s http=%d code=%s category=%s msg=%s in %dms",
+                    path, response.status_code, code, category,
+                    _safe_log_text(message), elapsed_ms,
+                )
                 raise OKXPrivateError(
                     f"OKX 业务错误 {code}: {message}",
                     code=code, category=category, http_status=response.status_code,

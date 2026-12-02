@@ -27,9 +27,10 @@ PINNED_SIGN = "HiZhvSfMtWJA3uUIVXV3a/bSXNPCWvYFXoGCVS8V4zY="
 
 
 class FakeResponse:
-    def __init__(self, payload=None, status_code=200):
+    def __init__(self, payload=None, status_code=200, headers=None):
         self._payload = payload
         self.status_code = status_code
+        self.headers = headers or {}
 
     def json(self):
         if isinstance(self._payload, Exception):
@@ -155,6 +156,50 @@ def test_http_429_maps_to_rate_limit():
         assert exc.http_status == 429
     else:
         raise AssertionError("HTTP 429 必须抛错")
+
+
+def test_http_401_parses_body_code_and_msg():
+    client = _client()
+    client._local.session = FakeSession(FakeResponse(
+        {"code": "50110", "msg": "Your IP is not in whitelist"}, status_code=401
+    ))
+    try:
+        client.get("/api/v5/account/config")
+    except OKXPrivateError as exc:
+        assert exc.code == "50110"
+        assert exc.category == "auth"
+        assert exc.http_status == 401
+        assert "whitelist" in str(exc)
+    else:
+        raise AssertionError("HTTP 401 必须抛错")
+
+
+def test_http_403_parses_permission_code():
+    client = _client()
+    client._local.session = FakeSession(FakeResponse(
+        {"code": "50120", "msg": "No permission"}, status_code=403
+    ))
+    try:
+        client.get("/api/v5/account/config")
+    except OKXPrivateError as exc:
+        assert exc.code == "50120"
+        assert exc.category == "business"
+        assert exc.http_status == 403
+    else:
+        raise AssertionError("HTTP 403 必须抛错")
+
+
+def test_http_401_without_json_body_falls_back_to_auth():
+    client = _client()
+    client._local.session = FakeSession(FakeResponse(ValueError("not json"), status_code=401))
+    try:
+        client.get("/api/v5/account/config")
+    except OKXPrivateError as exc:
+        assert exc.code == ""
+        assert exc.category == "auth"
+        assert exc.http_status == 401
+    else:
+        raise AssertionError("空响应体的 401 也必须抛错")
 
 
 def test_network_error_exhausts_proxy_attempts():

@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.core.redact import SecretRedactFilter  # noqa: E402
 from app.services.credential_service import (  # noqa: E402
+    FIRST_RUN_MARKER,
     CredentialError,
     CredentialService,
     _clock_offset_seconds,
@@ -34,7 +35,7 @@ dpapi_only = pytest.mark.skipif(os.name != "nt", reason="DPAPI 仅在 Windows �
 
 @pytest.fixture()
 def service(tmp_path):
-    return CredentialService(root=str(tmp_path))
+    return CredentialService(root=str(tmp_path), install_root=str(tmp_path / "install"))
 
 
 # ─── DPAPI 与脱敏 ────────────────────────────────────
@@ -79,9 +80,31 @@ def test_classify_error_categories():
     assert classify_error(OKXPrivateError("x", category="not_configured"))["category"] == "not_configured"
     assert classify_error(OKXPrivateError("x", category="business"))["category"] == "permission"
     assert classify_error(OKXPrivateError("x", code="50110", category="auth"))["category"] == "ip"
+    assert classify_error(OKXPrivateError("x", code="50101", category="auth"))["category"] == "environment"
+    assert classify_error(OKXPrivateError("x", code="50105", category="auth"))["category"] == "passphrase"
+    assert classify_error(OKXPrivateError("x", code="50114", category="auth"))["category"] == "passphrase"
+    assert classify_error(OKXPrivateError("x", code="50120", category="business"))["category"] == "permission"
+    assert classify_error(OKXPrivateError("OKX 50110: IP not in whitelist", category="auth"))["category"] == "ip"
     assert classify_error(ValueError("boom"))["category"] == "other"
     guide = classify_error(OKXPrivateError("x", code="50102", category="clock"))
     assert guide["next_step"] and guide["message"]
+
+
+def test_classify_error_separates_auth_causes():
+    permission = classify_error(OKXPrivateError("x", code="50120", category="business"))
+    assert permission["category"] == "permission"
+    assert "/api/v5/account/config" in permission["message"]
+    assert "读取" in permission["message"]
+
+    env = classify_error(OKXPrivateError("x", code="50101", category="auth"))
+    assert "模拟盘" in env["message"] and "实盘" in env["next_step"]
+
+    unknown = classify_error(
+        OKXPrivateError("鉴权失败（HTTP 401）", category="auth", http_status=401)
+    )
+    assert unknown["category"] == "auth_unknown"
+    assert unknown["http_status"] == 401
+    assert "读取" in unknown["next_step"] and "模拟盘" in unknown["next_step"]
 
 
 def test_classify_error_includes_exit_ip_and_clock_offset():
@@ -118,6 +141,7 @@ def test_status_default(service):
     assert status["storage"] == "dpapi"
     assert status["disclaimer"]["accepted"] is False
     assert status["skipped_credentials"] is False
+    assert status["first_run_pending"] is True
 
 
 @dpapi_only
@@ -185,4 +209,41 @@ def test_disclaimer_and_skip(service):
     assert status["disclaimer"]["accepted_at"]
 
     service.skip_credentials()
-    assert service.status()["skipped_credentials"] is True
+    status = service.status()
+    assert status["skipped_credentials"] is True
+    # 跳过后本次安装不再弹首次引导
+    assert status["first_run_pending"] is False
+
+
+def test_first_run_route_dismiss(tmp_path, monkeypatch):
+    """关闭按钮走 /dismiss：状态立即变为已处理，路由与前端约定一致。"""
+    from app.routes import credentials as credential_routes
+
+    service = CredentialService(
+        root=str(tmp_path / "data"), install_root=str(tmp_path / "install")
+    )
+    monkeypatch.setattr(credential_routes, "credential_service", service)
+    assert credential_routes.credential_status()["first_run_pending"] is True
+
+    result = credential_routes.dismiss_first_run()
+    assert result["ok"] is True
+    assert result["status"]["first_run_pending"] is False
+
+
+def test_first_run_pending_is_per_install(tmp_path):
+    root = tmp_path / "data"
+    install = tmp_path / "install"
+    service = CredentialService(root=str(root), install_root=str(install))
+    assert service.status()["first_run_pending"] is True
+
+    service.mark_first_run_handled()
+    assert service.status()["first_run_pending"] is False
+
+    # 重启只是新进程，安装目录标记仍在 → 不再弹出
+    restarted = CredentialService(root=str(root), install_root=str(install))
+    assert restarted.status()["first_run_pending"] is False
+
+    # 卸载重装（安装目录被清空）→ 再次出现一次
+    (install / FIRST_RUN_MARKER).unlink()
+    reinstalled = CredentialService(root=str(root), install_root=str(install))
+    assert reinstalled.status()["first_run_pending"] is True

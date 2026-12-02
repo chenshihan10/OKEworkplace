@@ -130,9 +130,21 @@ function open(options = {}) {
 }
 
 function close() {
+  // 首次引导只要被关掉（跳过 / 关闭 / 点遮罩 / Esc）就视为已处理，
+  // 重启不再弹出；设置里的「授权管理」不受影响。
+  if (firstRun) void dismissFirstRun();
   const box = overlay();
   if (box) box.hidden = true;
   clearMsg();
+}
+
+async function dismissFirstRun() {
+  try {
+    const result = await request('/dismiss', { method: 'POST' });
+    if (result && result.status) status = result.status;
+  } catch (error) {
+    // 标记写入失败时保持静默，下次启动最多再提示一次
+  }
 }
 
 async function loadStatus() {
@@ -288,7 +300,7 @@ function bindEvents() {
   });
 }
 
-/** 启动时读取授权状态：未确认免责声明、或既未接入也未跳过的首次启动，自动打开「连接交易所」 */
+/** 启动时读取授权状态：仅本次安装尚未处理过引导时，自动打开一次「连接交易所」 */
 export async function initCredentials() {
   if (!overlay()) return;
   bindEvents();
@@ -298,7 +310,6 @@ export async function initCredentials() {
     // 非桌面壳打开（无本机 token）时不打扰用户，账户页会显示 403 原因
     return;
   }
-  const accepted = Boolean(status?.disclaimer?.accepted);
-  const needConnect = !status?.has_active && !status?.skipped_credentials;
-  if (!accepted || needConnect) open({ firstRun: !status?.has_active });
+  // 重装后即使运行数据仍保留（已有授权），也只提示这一次；此时按「授权管理」展示
+  if (status?.first_run_pending) open({ firstRun: !status?.has_active });
 }

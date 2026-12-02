@@ -98,6 +98,12 @@ def skip_credential() -> dict:
     return {"ok": True, "status": credential_service.status()}
 
 
+@router.post("/dismiss", summary="关闭首次授权引导（本次安装不再弹出）")
+def dismiss_first_run() -> dict:
+    credential_service.mark_first_run_handled()
+    return {"ok": True, "status": credential_service.status()}
+
+
 @router.post("/disclaimer", summary="确认免责声明")
 def accept_disclaimer() -> dict:
     credential_service.accept_disclaimer()
