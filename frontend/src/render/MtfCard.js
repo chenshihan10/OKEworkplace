@@ -3,10 +3,10 @@ import { dirIcons, fmtNumber } from '../utils/format.js';
 import { getMtfItems, getMtfTimeframes } from '../stores/mtfStore.js';
 
 const RESONANCE = {
-  STRONG_LONG: { text: '强共振做多', color: '#16a34a' },
+  STRONG_LONG: { text: '强共振看涨', color: '#16a34a' },
   LONG: { text: '偏多共振', color: '#22c55e' },
   SHORT: { text: '偏空共振', color: '#ef4444' },
-  STRONG_SHORT: { text: '强共振做空', color: '#dc2626' },
+  STRONG_SHORT: { text: '强共振看跌', color: '#dc2626' },
   MIXED: { text: '周期分歧', color: '#f59e0b' },
   NEUTRAL: { text: '中性', color: '#94a3b8' },
 };

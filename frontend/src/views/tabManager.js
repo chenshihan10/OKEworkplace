@@ -21,7 +21,7 @@ export function initTabs() {
   if (saved && saved !== getActiveTab()) {
     const target = document.getElementById(`tab-${saved}`);
     const button = document.querySelector(`.tab[data-tab="${saved}"]`);
-    const visible = button && button.style.display !== 'none';
+    const visible = button && button.offsetParent !== null;
     if (target && visible) switchTab(saved);
   }
 
@@ -33,7 +33,7 @@ export function initTabs() {
     const index = Number(event.key) - 1;
     if (!Number.isInteger(index) || index < 0 || index >= SHORTCUT_TABS.length) return;
     const button = document.querySelector(`.tab[data-tab="${SHORTCUT_TABS[index]}"]`);
-    if (button && button.style.display !== 'none') {
+    if (button && button.offsetParent !== null) {
       event.preventDefault();
       switchTab(SHORTCUT_TABS[index]);
     }

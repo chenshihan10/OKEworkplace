@@ -362,14 +362,18 @@ class OKEClient:
         inst_id = self._symbol_to_inst_id(symbol)
         payload = self._request("/api/v5/market/ticker", {"instId": inst_id})
         row = payload["data"][0]
+        last = float(row["last"])
+        # 24h 涨跌幅用 OKX 的 24 小时前开盘价计算；缺失时保持 None，前端不展示
+        open_24h = float(row.get("open24h", 0) or 0)
+        change_24h = round((last - open_24h) / open_24h * 100, 2) if open_24h > 0 else None
         return {
             "symbol": symbol,
             "instId": inst_id,
-            "price": float(row["last"]),
+            "price": last,
             "bid_px": float(row.get("bidPx", 0) or 0),
             "ask_px": float(row.get("askPx", 0) or 0),
             "volume_24h": float(row.get("vol24h", 0) or 0),
-            "change_24h": None,
+            "change_24h": change_24h,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "source": "okx",
         }

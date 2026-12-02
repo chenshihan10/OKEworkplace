@@ -91,6 +91,12 @@ function ensureStyle() {
     .perf-empty { color: #64748b; font-size: 0.8rem; text-align: center; padding: 26px 0; }
     .perf-detail-panel { overflow-x: auto; }
 
+    .perf-simple-rows { display: flex; flex-direction: column; gap: 10px; }
+    .perf-simple-row { background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border: 1px solid #334155; border-left: 3px solid #3b82f6; border-radius: 10px; padding: 14px 16px; font-size: 0.86rem; color: #94a3b8; line-height: 1.7; }
+    .perf-simple-row b { color: #e2e8f0; font-weight: 600; }
+    .perf-simple-row b.ok { color: #22c55e; }
+    .perf-simple-row b.warn { color: #f59e0b; }
+
     @media (max-width: 1100px) { .perf-panels { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { .perf-kpis { grid-template-columns: 1fr; } }
   `;
@@ -248,10 +254,62 @@ function detailTable(items, total, limit) {
   </div>`;
 }
 
+async function renderPerformanceSimple(container) {
+  try {
+    const res = await fetch(`${API}/quality`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`接口返回 ${res.status}`);
+    const data = await res.json();
+    const o = data.overall || {};
+    const verified = o.verified ?? 0;
+    const wins = o.wins ?? 0;
+    const rate = o.win_rate;
+    const avgNet = o.avg_net_pct;
+    const median = o.median_gross_pct;
+    const costPct = o.cost_pct;
+    const verdict = o.cost_verdict || '';
+    const costOk = verdict === '毛收益高于成本门槛';
+
+    const dirLine = verified
+      ? `回验 ${verified} 次，方向对了 ${wins} 次${rate != null ? `（胜率 ${fmtRate(rate)}）` : ''}`
+      : '还没有回验结果，跑一段时间后再回来看';
+    const netLine = avgNet == null
+      ? '—'
+      : `${Number(avgNet) >= 0 ? '+' : ''}${Number(avgNet).toFixed(3)}%`;
+    const costLine = (median == null || costPct == null)
+      ? '样本还不够，暂不判断'
+      : `单次往返成本 ${fmtNum(costPct, 2)}%，毛收益中位数 ${fmtNum(median, 3)}%：${verdict}`;
+
+    container.innerHTML = `
+      <div class="perf">
+        <div class="perf-head">
+          <div>
+            <div class="perf-title">复盘 · 预测表现</div>
+            <div class="perf-def">只统计已经到期并回验过的预测，样本会随程序运行时间增加。</div>
+          </div>
+          <div class="perf-meta">已回验 ${verified} 次</div>
+        </div>
+        <div class="perf-simple-rows">
+          <div class="perf-simple-row">方向对了几次：<b>${dirLine}</b></div>
+          <div class="perf-simple-row">扣掉手续费后：<b>平均每笔 ${netLine}</b></div>
+          <div class="perf-simple-row">手续费够不够覆盖：<b class="${costOk ? 'ok' : 'warn'}">${costLine}</b></div>
+        </div>
+        <div class="perf-def">想看 R 倍数、止损触发、多周期和订单流，请切到右上角「专业」。</div>
+      </div>`;
+  } catch (error) {
+    container.innerHTML = `<div class="perf"><div class="perf-notice" style="border-color:rgba(239,68,68,.4);background:rgba(239,68,68,.08);border-left-color:#ef4444;color:#f87171;">
+      <i>✕</i><span>绩效数据加载失败：${error.message}</span></div></div>`;
+  }
+}
+
 export async function renderPerformance() {
   const container = document.querySelector('[data-performance]');
   if (!container) return;
   ensureStyle();
+  // 简单视图：只给三句话的复盘摘要
+  if (document.body.getAttribute('data-mode') === 'simple') {
+    await renderPerformanceSimple(container);
+    return;
+  }
   try {
     const [sumRes, riskRes, detailRes] = await Promise.all([
       fetch(`${API}/summary`, { cache: 'no-store' }),

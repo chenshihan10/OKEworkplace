@@ -1293,6 +1293,148 @@
       color: #64748b;
       font-size: 0.85rem;
     }
+
+    /* ===== 简单 / 专业 视图 ===== */
+    .mode-switch {
+      display: flex;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .mode-switch button {
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      padding: 0.3rem 0.7rem;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+
+    .mode-switch button.active {
+      background: #2563eb;
+      color: #fff;
+    }
+
+    .mode-switch button:hover {
+      color: #e2e8f0;
+    }
+
+    header.compact .mode-switch button {
+      font-size: 0.7rem;
+      padding: 0.15rem 0.5rem;
+    }
+
+    .simple-only {
+      display: none;
+    }
+
+    body[data-mode="simple"] .simple-only {
+      display: block;
+    }
+
+    body[data-mode="simple"] .pro-only {
+      display: none !important;
+    }
+
+    /* 简单视图只保留概览 / 我的订单 / 复盘 */
+    body[data-mode="simple"] .tab[data-tab="signals"],
+    body[data-mode="simple"] .tab[data-tab="mtf"],
+    body[data-mode="simple"] .tab[data-tab="flow"],
+    body[data-mode="simple"] .tab[data-tab="account"],
+    body[data-mode="simple"] .tab[data-tab="research"],
+    body[data-mode="simple"] .tab[data-tab="watchlist"] {
+      display: none !important;
+    }
+
+    /* ===== 概览卡片：一级信息 ===== */
+    .simple-price {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .simple-price .price {
+      margin-bottom: 0;
+      font-size: 1.5rem;
+    }
+
+    .change-pill {
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .change-pill.up {
+      color: #22c55e;
+      background: rgba(34, 197, 94, 0.12);
+    }
+
+    .change-pill.down {
+      color: #ef4444;
+      background: rgba(239, 68, 68, 0.12);
+    }
+
+    .simple-direction {
+      font-size: 0.9rem;
+      color: #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .simple-action {
+      font-size: 0.78rem;
+      color: #94a3b8;
+    }
+
+    .simple-facts {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: #94a3b8;
+    }
+
+    .simple-risk-reason {
+      color: #64748b;
+    }
+
+    .simple-score {
+      font-size: 0.78rem;
+      color: #94a3b8;
+      margin-top: 6px;
+    }
+
+    .simple-extra {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+      font-size: 0.75rem;
+      color: #94a3b8;
+    }
+
+    /* ===== 概览顶部：有方向的币 ===== */
+    .overview-signals {
+      margin-bottom: 1.25rem;
+    }
+
+    .overview-signals-head {
+      font-size: 0.9rem;
+      color: #94a3b8;
+      margin-bottom: 0.6rem;
+    }
+
+    .signal-change-badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      color: #f59e0b;
+      margin-right: 6px;
+    }
   </style>
 </head>
 <body>
@@ -1308,6 +1450,10 @@
     </div>
     <div class="header-right">
       <div class="header-alerts" data-header-alerts></div>
+      <div class="mode-switch" title="切换界面复杂度，选择会被记住">
+        <button type="button" data-mode-btn="simple" class="active">简单</button>
+        <button type="button" data-mode-btn="pro">专业</button>
+      </div>
       <div class="header-meta">
         <div class="updated-time">更新于: <span data-updated-at>--</span></div>
         <div class="uptime">运行: <span data-uptime>--</span></div>
@@ -1334,13 +1480,18 @@
 
     <!-- 概览 -->
     <div id="tab-overview" class="tab-content active">
+      <!-- 简单视图：有方向的币直接放在概览顶部 -->
+      <section class="overview-signals simple-only">
+        <div class="overview-signals-head">现在有方向的 <span data-signal-count>0</span> 个币</div>
+        <div class="signals-list" data-signals></div>
+      </section>
       <div class="market-grid" data-market-grid></div>
     </div>
 
     <!-- 交易信号 -->
     <div id="tab-signals" class="tab-content">
       <div style="margin-bottom: 1rem; color: #94a3b8; font-size: 0.9rem;">
-        找到 <span data-signal-count>0</span> 个交易机会
+        现在有方向的 <span data-signal-count>0</span> 个币
       </div>
       <div class="signals-list" data-signals></div>
     </div>
@@ -1607,10 +1758,10 @@
     </div>
   </div>
 
-  <!-- 开单模态框 -->
+  <!-- 记录持仓模态框 -->
   <div id="order-modal" class="modal-overlay" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.6);z-index:1000;justify-content:center;align-items:center;">
     <div class="modal-content" style="background:#1e293b;border:1px solid #334155;border-radius:12px;padding:24px;width:360px;max-width:90vw;">
-      <h3 style="margin:0 0 16px;color:#f1f5f9;">📝 开单</h3>
+      <h3 style="margin:0 0 16px;color:#f1f5f9;">📝 记录一笔持仓</h3>
       <div class="modal-field" style="margin-bottom:12px;">
         <label style="display:block;color:#94a3b8;font-size:0.85rem;margin-bottom:4px;">币种</label>
         <input id="modal-symbol" type="text" readonly style="width:100%;padding:8px 12px;background:#0f172a;border:1px solid #334155;border-radius:6px;color:#e2e8f0;font-size:0.9rem;">
@@ -1647,7 +1798,7 @@
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button onclick="closeOrderModal()" style="padding:8px 20px;background:#334155;color:#94a3b8;border:none;border-radius:6px;cursor:pointer;">取消</button>
-        <button id="modal-confirm" style="padding:8px 20px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">✓ 确认开单</button>
+        <button id="modal-confirm" style="padding:8px 20px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">✓ 确认记录</button>
       </div>
     </div>
   </div>

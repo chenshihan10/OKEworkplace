@@ -23,9 +23,21 @@ function renderRiskSummary(portfolio, riskSettings) {
   const settings = riskSettings || portfolio?.settings || {};
   const equity = portfolio?.equity ?? settings.equity;
   const riskPct = portfolio?.risk_of_equity_pct;
+  const notional = portfolio?.total_notional || 0;
+  const plannedRisk = portfolio?.planned_risk || 0;
   const net = portfolio?.net_exposure?.net;
   const noStop = (portfolio?.orders || []).filter(o => o.stop_loss === null || o.stop_loss === undefined).length;
   const warnings = portfolio?.warnings || [];
+  const hasOrders = (portfolio?.orders || []).length > 0;
+
+  const lossSentence = riskPct !== null && riskPct !== undefined
+    ? `最多可能亏 ${fmtNumber(plannedRisk, 2)} USDT（占账户 ${riskPct}%）`
+    : `最多可能亏 ${fmtNumber(plannedRisk, 2)} USDT（未配置权益）`;
+  const stopSentence = !hasOrders
+    ? '当前没有持仓'
+    : (noStop
+      ? `有 ${noStop} 笔没设止损，实际亏损可能超过上面的估算`
+      : '所有持仓都已设置止损');
 
   const warningsHtml = warnings.length
     ? `<div style="margin-top:8px;display:flex;flex-direction:column;gap:2px;">
@@ -40,15 +52,21 @@ function renderRiskSummary(portfolio, riskSettings) {
         <button onclick="window.__openRiskModal()"
                 style="padding:3px 12px;background:#1e293b;color:#93c5fd;border:1px solid #3b82f6;border-radius:4px;cursor:pointer;font-size:0.78rem;">风险设置</button>
       </div>
-      <div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:8px;font-size:0.85rem;">
-        <span>权益: <strong>${equity ? `${fmtNumber(equity)} USDT` : '未配置'}</strong></span>
-        <span>总名义: <strong>${fmtNumber(portfolio?.total_notional || 0)}</strong></span>
-        <span>计划风险: <strong>${fmtNumber(portfolio?.planned_risk || 0)}${riskPct !== null && riskPct !== undefined ? `（权益 ${riskPct}%）` : ''}</strong></span>
-        <span>净敞口: <strong style="color:${net >= 0 ? '#22c55e' : '#ef4444'}">${net >= 0 ? '+' : ''}${fmtNumber(net || 0)}</strong></span>
-        <span>未设止损: <strong style="color:${noStop ? '#f59e0b' : '#22c55e'}">${noStop}</strong></span>
-        <span style="color:#64748b;">单笔 ${settings.risk_per_trade_pct ?? '-'}% · 组合 ${settings.max_portfolio_risk_pct ?? '-'}% · 集中度 ${settings.max_symbol_concentration_pct ?? '-'}%</span>
+      <div style="margin-top:8px;font-size:0.9rem;color:#e2e8f0;line-height:1.7;">
+        总仓位价值 ${fmtNumber(notional, 2)} USDT，${lossSentence}；${stopSentence}。
       </div>
       ${warningsHtml}
+      <details class="card-more" style="margin-top:8px;">
+        <summary>更多组合数据</summary>
+        <div style="display:flex;gap:20px;flex-wrap:wrap;font-size:0.82rem;color:#94a3b8;margin-top:6px;">
+          <span>账户权益: <strong>${equity ? `${fmtNumber(equity)} USDT` : '未配置'}</strong></span>
+          <span>仓位总价值（含杠杆）: <strong>${fmtNumber(notional, 2)}</strong></span>
+          <span>方向敞口（多空相抵，正数偏多、负数偏空）: <strong style="color:${net >= 0 ? '#22c55e' : '#ef4444'}">${net >= 0 ? '+' : ''}${fmtNumber(net || 0, 2)}</strong></span>
+          <span>单笔风险上限: <strong>${settings.risk_per_trade_pct ?? '-'}%</strong></span>
+          <span>组合风险上限: <strong>${settings.max_portfolio_risk_pct ?? '-'}%</strong></span>
+          <span>单币集中度上限: <strong>${settings.max_symbol_concentration_pct ?? '-'}%</strong></span>
+        </div>
+      </details>
     </div>`;
 }
 
@@ -58,7 +76,7 @@ function renderRiskEvents(events) {
     const label = e.event_type === 'sl_hit' ? '止损' : '止盈';
     const color = e.event_type === 'sl_hit' ? '#ef4444' : '#22c55e';
     return `<div style="font-size:0.8rem;color:${color};">
-      ⚡ ${e.symbol} 订单 #${e.order_id} 触及${label}价 ${fmtNumber(e.level)}（现价 ${fmtNumber(e.price)}）· 仅提示，不自动平仓
+      ⚡ ${e.symbol} 订单 #${e.order_id} 触及${label}价 ${fmtNumber(e.level)}（现价 ${fmtNumber(e.price)}）· 仅提示，不会自动标记已平仓
     </div>`;
   }).join('');
   return `<div style="padding:8px 12px;background:rgba(239,68,68,0.08);border:1px solid #ef4444;border-radius:6px;margin-bottom:12px;">${lines}</div>`;
@@ -80,7 +98,7 @@ export function renderOrders() {
   const levelMap = {};
   for (const level of levels) levelMap[level.order_id] = level;
 
-  const suggestionLabels = { hold: "建议持有", consider_close: "考虑平仓" };
+  const suggestionLabels = { hold: "建议持有", consider_close: "考虑标记已平仓" };
 
   let html = '';
 
@@ -92,13 +110,13 @@ export function renderOrders() {
   html += `
     <div class="order-summary" style="display:flex;gap:20px;padding:12px 16px;background:#0f172a;border-radius:8px;margin-bottom:12px;flex-wrap:wrap;">
       <span>持有中: <strong>${summary.open_orders}</strong></span>
-      <span>今日平仓: <strong>${summary.today_closed}</strong></span>
+      <span>今日已平仓: <strong>${summary.today_closed}</strong></span>
       <span>总盈亏: <strong style="color:${summary.total_pnl >= 0 ? '#22c55e' : '#ef4444'}">${summary.total_pnl >= 0 ? '+' : ''}${summary.total_pnl} USDT</strong></span>
       <span>胜率: <strong>${summary.win_rate}%</strong></span>
     </div>`;
 
   if (orders.length === 0) {
-    html += `<div style="color:#64748b;text-align:center;padding:40px;">暂无持仓订单。在概览页点击 <strong>[📝 开单]</strong> 记录你的交易。</div>`;
+    html += `<div style="color:#64748b;text-align:center;padding:40px;">暂无持仓订单。在概览页点击 <strong>[📝 记录一笔持仓]</strong> 记录你的交易。</div>`;
   } else {
     for (const order of orders) {
       const currentPrice = prices[order.symbol]?.price || 0;
@@ -128,7 +146,7 @@ export function renderOrders() {
         <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px;font-size:0.82rem;color:#94a3b8;">
           <span>止损: <strong style="color:${sl !== null ? '#ef4444' : '#64748b'}">${sl !== null ? fmtNumber(sl) : '未设'}${risk?.sl_distance_pct !== null && risk?.sl_distance_pct !== undefined ? `（-${risk.sl_distance_pct}%）` : ''}</strong></span>
           <span>止盈: <strong style="color:${tp !== null ? '#22c55e' : '#64748b'}">${tp !== null ? fmtNumber(tp) : '未设'}${risk?.tp_distance_pct !== null && risk?.tp_distance_pct !== undefined ? `（+${risk.tp_distance_pct}%）` : ''}</strong></span>
-          <span>盈亏比 R: <strong>${risk?.rr ?? '-'}</strong></span>
+          <span>赚亏比 R: <strong>${risk?.rr ?? '-'}</strong></span>
           <span>计划风险: <strong>${risk?.planned_risk !== null && risk?.planned_risk !== undefined ? `${fmtNumber(risk.planned_risk)} USDT` : '-'}</strong></span>
           <span>占权益: <strong>${risk?.risk_of_equity_pct !== null && risk?.risk_of_equity_pct !== undefined ? `${risk.risk_of_equity_pct}%` : '未配置权益'}</strong></span>
           <span style="color:${stateMeta.color};">● ${stateMeta.text}</span>
@@ -156,7 +174,7 @@ export function renderOrders() {
             <button onclick="window.__editOrderRisk(${order.id}, ${sl === null ? 'null' : sl}, ${tp === null ? 'null' : tp})"
                     style="padding:4px 12px;background:#1e293b;color:#93c5fd;border:1px solid #3b82f6;border-radius:4px;cursor:pointer;font-size:0.8rem;">设置止损/止盈</button>
             <button onclick="window.__closeOrder(${order.id}, '${order.symbol}', ${currentPrice})"
-                    style="padding:4px 12px;background:#dc2626;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:0.8rem;">✕ 平仓</button>
+                    style="padding:4px 12px;background:#dc2626;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:0.8rem;">✕ 标记已平仓</button>
           </div>
         </div>`;
     }
@@ -165,14 +183,14 @@ export function renderOrders() {
   container.innerHTML = html;
 }
 
-// 挂载平仓函数到 window（简化交互）
+// 挂载「标记已平仓」函数到 window（简化交互）
 window.__closeOrder = async (orderId, symbol, price) => {
-  if (!confirm(`确定平仓 ${symbol} 订单 #${orderId} 吗？`)) return;
+  if (!confirm(`确定把 ${symbol} 订单 #${orderId} 标记为已平仓吗？`)) return;
   try {
     await closeOrder(orderId, price);
     renderOrders();
   } catch (e) {
-    alert(`平仓失败: ${e.message}`);
+    alert(`标记已平仓失败: ${e.message}`);
   }
 };
 

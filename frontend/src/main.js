@@ -17,13 +17,69 @@ import { renderOrderflow } from './render/OrderFlowCard.js';
 import { refreshAccount } from './stores/accountStore.js';
 import { renderAccount } from './render/AccountCard.js';
 import { refreshOrders, getRiskSettings, fetchRiskSettings, saveRiskSettings } from './stores/orderStore.js';
-import { initTabs } from './views/tabManager.js';
+import { initTabs, switchTab } from './views/tabManager.js';
 import { initCredentials } from './views/CredentialView.js';
 
 const CONFIG = {
   refreshInterval: 1000,
   analysisInterval: 2000,
 };
+
+// ============================================================
+// 简单 / 专业 视图：同一套页面，按 body[data-mode] 条件显示
+// ============================================================
+const MODE_KEY = 'oke.uiMode';
+
+function getUiMode() {
+  return document.body.getAttribute('data-mode') === 'pro' ? 'pro' : 'simple';
+}
+
+function syncModeUi(mode) {
+  document.body.setAttribute('data-mode', mode);
+
+  document.querySelectorAll('[data-mode-btn]').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-mode-btn') === mode);
+  });
+
+  // 简单视图下用更直白的 Tab 名称
+  const orderTab = document.querySelector('.tab[data-tab="orderflow"]');
+  const perfTab = document.querySelector('.tab[data-tab="performance"]');
+  if (orderTab) orderTab.textContent = mode === 'simple' ? '我的订单' : '订单';
+  if (perfTab) perfTab.textContent = mode === 'simple' ? '复盘' : '绩效';
+
+  // 若当前停留的 Tab 在该模式下不可见，回到概览
+  const activeContent = document.querySelector('.tab-content.active');
+  const activeName = activeContent && activeContent.id ? activeContent.id.replace('tab-', '') : 'overview';
+  const activeBtn = document.querySelector(`.tab[data-tab="${activeName}"]`);
+  if (!activeBtn || activeBtn.offsetParent === null) switchTab('overview');
+}
+
+function initUiMode() {
+  let saved = 'simple';
+  try {
+    saved = localStorage.getItem(MODE_KEY) || 'simple';
+  } catch (e) {
+    // 隐私模式下读不到时用默认值
+  }
+  if (saved !== 'simple' && saved !== 'pro') saved = 'simple';
+  syncModeUi(saved);
+
+  document.querySelectorAll('[data-mode-btn]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-mode-btn');
+      if (!mode || mode === getUiMode()) return;
+      try {
+        localStorage.setItem(MODE_KEY, mode);
+      } catch (e) {
+        // 忽略写入失败
+      }
+      syncModeUi(mode);
+      const snapshot = getSnapshot();
+      if (snapshot) renderSnapshot(snapshot);
+      if (typeof window.__okeRefreshPerformance === 'function') window.__okeRefreshPerformance();
+    });
+  });
+}
 
 // 开发模式：仅在 ?dev=1 时启用前端文件变更自动刷新；正式版无该参数，不产生任何请求
 const DEV_RELOAD = new URLSearchParams(window.location.search).has('dev');
@@ -818,6 +874,8 @@ function init() {
   
   // 初始化标签页
   initTabs();
+  // 恢复简单 / 专业视图（在 Tab 恢复之后执行，必要时回到概览）
+  initUiMode();
 
   // 多周期：后端 60 秒一轮，前端 10 秒轮询只读缓存
   const refreshMtfView = () => refreshMtf().then(() => {

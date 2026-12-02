@@ -1,53 +1,72 @@
-import { labels, dirIcons, scoreColor } from '../utils/format.js';
+import { labels, dirIcons, scoreColor, riskLabels } from '../utils/format.js';
 import { getAnalysis } from '../stores/analysisStore.js';
 
+/** 去掉句尾标点，便于把多条理由合并成一句 */
+function trimClause(text) {
+  return String(text || '').trim().replace(/[。；;，,]+$/, '');
+}
+
 export function renderSignals(signalsBySymbol) {
-  const target = document.querySelector("[data-signals]");
-  const count = document.querySelector("[data-signal-count]");
-  if (!target) return;
+  const targets = document.querySelectorAll("[data-signals]");
+  const counts = document.querySelectorAll("[data-signal-count]");
+  if (!targets.length) return;
 
   // 快照 signals 是以币种为 key 的字典，对象本身没有 symbol 字段，这里把 key 补回去
   const signals = Object.entries(signalsBySymbol || {}).map(([symbol, s]) => ({ ...s, symbol }));
-  if (count) count.textContent = `${signals.length}`;
-  if (!signals.length) {
-    target.innerHTML = `<div class="empty">${labels.noSignals}</div>`;
+  const simple = document.body.getAttribute('data-mode') === 'simple';
+
+  // 简单视图只列有明确方向的币；专业视图保留全部
+  const visible = signals.filter((signal) => {
+    const analysis = getAnalysis(signal.symbol);
+    if (!analysis || analysis.isSyncing) return false;
+    if (!simple) return true;
+    return analysis.direction === 'LONG' || analysis.direction === 'SHORT';
+  });
+
+  counts.forEach((node) => { node.textContent = `${visible.length}`; });
+
+  if (!visible.length) {
+    const empty = `<div class="empty">${simple ? '现在没有明确方向的币' : labels.noSignals}</div>`;
+    targets.forEach((target) => { target.innerHTML = empty; });
     return;
   }
 
-  target.innerHTML = signals.map((signal) => {
+  const html = visible.map((signal) => {
     const analysis = getAnalysis(signal.symbol);
-    if (!analysis || analysis.isSyncing) return "";
-
     const dir = analysis.direction || "NEUTRAL";
     const dirText = dir === "LONG" ? labels.directionLong : dir === "SHORT" ? labels.directionShort : labels.directionNeutral;
     const dirEmoji = dirIcons[dir] || "❓";
     const reasons = analysis.reasons || [];
     const sc = scoreColor(analysis.score || 0);
 
-    // v2.2：方向稳定性提示
-    const rawDir = analysis.raw_direction;
-    const stableDir = analysis.direction;
-    const dirChanged = analysis.direction_changed;
-    const stabilityBadge = (rawDir && rawDir !== stableDir)
-      ? `<span style="font-size:0.7rem;color:#94a3b8;margin-left:4px;" title="原始方向: ${rawDir} → 稳定方向: ${stableDir}">🔄 过滤后稳定</span>`
+    // 刚刚发生的方向变更前置展示，只在有明确方向时出现
+    const changeBadge = analysis.direction_changed && dir !== "NEUTRAL"
+      ? `<span class="signal-change-badge">🆕 刚刚转为${dirText}</span>`
       : "";
-    const changeBadge = dirChanged
-      ? `<span style="font-size:0.7rem;color:#f59e0b;margin-left:4px;">🆕 方向变更</span>`
+
+    // 多条理由合并成一句，最多取两个分句
+    const reasonText = reasons.length
+      ? `${reasons.slice(0, 2).map(trimClause).join('；')}。`
       : "";
+
+    // 中性方向不显示 0% 可信度；level 恒为“参考”，不再展示
+    const confidence = dir !== "NEUTRAL" && analysis.confidence
+      ? ` | 可信度: ${analysis.confidence}%` : "";
+    const riskText = riskLabels[analysis.risk] || analysis.risk || "-";
 
     return `
       <div class="signal-item ${dir.toLowerCase()}">
         <div class="signal-header">
           <strong>${signal.symbol}</strong>
           <span class="recommendation" style="color:${sc};">
-            ${dirEmoji} ${dirText} ${stabilityBadge} ${changeBadge}
+            ${changeBadge}${dirEmoji} ${dirText}
           </span>
         </div>
-        <div class="signal-reason">
-          ${reasons.map(r => `<div>• ${r}</div>`).join("")}
-        </div>
-        <p class="signal-desc">评分: <strong style="color:${sc};">${analysis.score || 0}/100</strong> (${analysis.level || "-"}) | 风险: ${analysis.risk || "-"}${analysis.confidence != null ? ` | 可信度: ${analysis.confidence}%` : ""}</p>
+        ${reasonText ? `<div class="signal-reason"><div>${reasonText}</div></div>` : ''}
+        <p class="signal-desc">评分: <strong style="color:${sc};">${analysis.score || 0}/100</strong> | 风险: ${riskText}${confidence}</p>
       </div>
     `;
-  }).filter(x => x).join("");
+  }).join("");
+
+  targets.forEach((target) => { target.innerHTML = html; });
 }
