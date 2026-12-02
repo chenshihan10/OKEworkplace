@@ -34,6 +34,8 @@ Thumbs.db
 
 # User data
 backend/data/
+# 开发态首次引导标记（安装在 exe 同级的同名文件不进入仓库）
+.first_run_done
 backend/backups/
 backend/logs/
 *.docx

@@ -1,4 +1,4 @@
-"""存储位置：配置读写、目录迁移校验、成功清理旧副本、失败回滚与白名单打开。
+"""存储位置：配置读写、目录校验、重启后迁移、成功/部分完成/失败与白名单打开。
 
 全部使用临时目录，不触碰真实 %LOCALAPPDATA%；不启动调度器。
 """
@@ -12,6 +12,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.core import paths  # noqa: E402
 from app.services import storage_location_service as sls  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _restore_path_globals():
+    """迁移成功会更新模块级 DATA_DIR / CREDENTIALS_ROOT，测试结束后恢复。"""
+    snapshot = (
+        sls.DATA_DIR,
+        sls.CREDENTIALS_ROOT,
+        paths.DATA_DIR,
+        paths.CREDENTIALS_ROOT,
+    )
+    yield
+    sls.DATA_DIR, sls.CREDENTIALS_ROOT, paths.DATA_DIR, paths.CREDENTIALS_ROOT = snapshot
 
 
 @pytest.fixture()
@@ -48,6 +61,8 @@ def test_settings_roundtrip(user_root):
     paths.write_setting("data_dir", str(user_root / "mydata"))
     assert paths.read_settings()["data_dir"] == str(user_root / "mydata")
     assert paths.resolve_data_dir() == user_root / "mydata"
+    paths.remove_setting("data_dir")
+    assert "data_dir" not in paths.read_settings()
 
 
 def test_resolve_data_dir_env_override(user_root, monkeypatch):
@@ -56,22 +71,38 @@ def test_resolve_data_dir_env_override(user_root, monkeypatch):
     assert paths.resolve_data_dir() == user_root / "override"
 
 
-def test_migrate_data_moves_and_removes_source(tmp_path, user_root, monkeypatch):
+def test_data_migration_is_registered_then_applied_on_next_start(tmp_path, user_root, monkeypatch):
     source = _make_source(tmp_path)
     target = tmp_path / "dst"
     monkeypatch.setattr(sls, "DATA_DIR", source)
 
     result = sls.migrate_location("data", str(target))
 
+    # 只登记，不搬动；运行中的数据不会被复制到两处
+    assert result["status"] == "pending_restart"
     assert result["need_restart"] is True
-    assert result["source_removed"] is True
+    assert (source / "signals.db").is_file()
+    assert not (target / "signals.db").exists()
+    assert paths.read_settings()["data_dir_pending"] == str(target.resolve())
+    loc = sls.get_locations()
+    assert loc["data_pending_restart"] is True
+    assert loc["data_pending_target"] == str(target.resolve())
+
+    applied = sls.apply_pending_location_migrations()
+
+    assert applied and applied[0]["status"] == "completed"
+    assert applied[0]["source_removed"] is True
     assert (target / "signals.db").is_file()
     assert (target / "logs" / "app.log").read_text(encoding="utf-8") == "hello"
     assert not (target / "signals.db-wal").exists()
-    # 旧副本已删除，WAL 残留不阻塞目录清理
     assert not (source / "signals.db").exists()
     assert not (source / "logs").exists()
     assert paths.read_settings()["data_dir"] == str(target.resolve())
+    assert "data_dir_pending" not in paths.read_settings()
+    assert sls.DATA_DIR == target
+    loc = sls.get_locations()
+    assert loc["data_pending_restart"] is False
+    assert loc["last_migration"]["status"] == "completed"
 
 
 def test_migrate_rejects_non_empty_target(tmp_path, user_root, monkeypatch):
@@ -100,56 +131,81 @@ def test_migrate_rejects_nested_target(tmp_path, user_root, monkeypatch):
         sls.migrate_location("data", str(source))
 
 
-def test_migrate_rolls_back_on_copy_error(tmp_path, user_root, monkeypatch):
+def test_migrate_rejects_second_pending(tmp_path, user_root, monkeypatch):
+    source = _make_source(tmp_path)
+    monkeypatch.setattr(sls, "DATA_DIR", source)
+    sls.migrate_location("data", str(tmp_path / "dst1"))
+
+    with pytest.raises(sls.StorageLocationError, match="待重启"):
+        sls.migrate_location("data", str(tmp_path / "dst2"))
+
+
+def test_apply_rolls_back_on_copy_error(tmp_path, user_root, monkeypatch):
     source = _make_source(tmp_path)
     target = tmp_path / "dst"
     monkeypatch.setattr(sls, "DATA_DIR", source)
+    sls.migrate_location("data", str(target))
 
     def boom(src, dst):
         raise OSError("disk full")
 
     monkeypatch.setattr(sls.shutil, "copy2", boom)
 
-    with pytest.raises(sls.StorageLocationError, match="迁移失败"):
-        sls.migrate_location("data", str(target))
+    result = sls.apply_pending_location_migrations()[0]
 
-    assert not target.exists()
-    assert (source / "signals.db").exists()
+    assert result["status"] == "failed"
+    assert "disk full" in result["message"]
+    assert not target.exists() or not any(target.iterdir())
+    assert (source / "signals.db").is_file()
     assert "data_dir" not in paths.read_settings()
+    assert "data_dir_pending" not in paths.read_settings()
+    assert sls.get_locations()["last_migration"]["status"] == "failed"
 
 
-def test_migrate_keeps_source_when_new_db_unreadable(tmp_path, user_root, monkeypatch):
+def test_apply_keeps_source_when_new_db_unreadable(tmp_path, user_root, monkeypatch):
     source = _make_source(tmp_path)
     target = tmp_path / "dst"
     monkeypatch.setattr(sls, "DATA_DIR", source)
+    sls.migrate_location("data", str(target))
 
     def broken_verify(path):
         raise sls.StorageLocationError("新位置的 signals.db 校验未通过")
 
     monkeypatch.setattr(sls, "_verify_databases", broken_verify)
 
-    with pytest.raises(sls.StorageLocationError, match="校验未通过"):
-        sls.migrate_location("data", str(target))
+    result = sls.apply_pending_location_migrations()[0]
 
-    assert not target.exists()
-    assert (source / "signals.db").exists()
+    assert result["status"] == "failed"
+    assert not target.exists() or not any(target.iterdir())
+    assert (source / "signals.db").is_file()
     assert "data_dir" not in paths.read_settings()
 
 
-def test_migrate_keeps_source_when_delete_fails(tmp_path, user_root, monkeypatch):
+def test_apply_reports_partial_with_reasons(tmp_path, user_root, monkeypatch):
     source = _make_source(tmp_path)
     target = tmp_path / "dst"
     monkeypatch.setattr(sls, "DATA_DIR", source)
-    monkeypatch.setattr(sls, "_delete_source", lambda src, copied: ["signals.db（文件被占用）"])
+    sls.migrate_location("data", str(target))
+    monkeypatch.setattr(sls, "_delete_source", lambda src, copied: [
+        {"path": "logs/app.log", "reason": "locked", "detail": "文件正被其他进程占用"},
+    ])
 
-    result = sls.migrate_location("data", str(target))
+    result = sls.apply_pending_location_migrations()[0]
 
+    assert result["status"] == "partial"
     assert result["source_removed"] is False
-    assert result["source_kept_files"]
-    # 新位置已生效，旧数据保留
+    assert result["source_kept_files"][0]["path"] == "logs/app.log"
+    assert result["source_kept_files"][0]["reason"] == "locked"
     assert (target / "signals.db").is_file()
     assert (source / "signals.db").is_file()
     assert paths.read_settings()["data_dir"] == str(target.resolve())
+
+
+def test_delete_reason_classification():
+    assert sls._delete_reason(OSError(32, "in use"))["reason"] == "locked"
+    denied = PermissionError(13, "denied")
+    denied.winerror = 5
+    assert sls._delete_reason(denied)["reason"] == "permission"
 
 
 def test_credentials_migration_only_touches_credential_files(tmp_path, user_root, monkeypatch):
@@ -172,10 +228,13 @@ def test_credentials_migration_only_touches_credential_files(tmp_path, user_root
     original = cs.dpapi_unprotect
     cs.dpapi_unprotect = lambda blob: b"{}"
     try:
-        result = sls.migrate_location("credentials", str(target))
+        pending = sls.migrate_location("credentials", str(target))
+        assert pending["status"] == "pending_restart"
+        result = sls.apply_pending_location_migrations()[0]
     finally:
         cs.dpapi_unprotect = original
 
+    assert result["status"] == "completed"
     assert result["files"] == 3
     assert (target / "credentials" / "a.bin").is_file()
     # 旧凭证已删除，但同目录的数据、位置配置必须保留
@@ -195,6 +254,7 @@ def test_diagnostics_migration_takes_effect_immediately(tmp_path, user_root, mon
 
     result = sls.migrate_location("diagnostics", str(target))
 
+    assert result["status"] == "completed"
     assert result["need_restart"] is False
     assert (target / "oke_diagnostics_1.zip").exists()
     assert not (source / "oke_diagnostics_1.zip").exists()

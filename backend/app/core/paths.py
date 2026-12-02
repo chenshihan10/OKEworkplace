@@ -47,15 +47,28 @@ def read_settings() -> Dict[str, str]:
     return data if isinstance(data, dict) else {}
 
 
+def _write_settings(data: Dict[str, str]) -> None:
+    target = settings_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, target)
+
+
 def write_setting(key: str, value: str) -> None:
     """原子写入单个位置配置，避免半截 JSON。"""
     current = read_settings()
     current[key] = value
-    target = settings_file()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, target)
+    _write_settings(current)
+
+
+def remove_setting(key: str) -> None:
+    """删除单个位置配置；不存在时保持原文件不动。"""
+    current = read_settings()
+    if key not in current:
+        return
+    current.pop(key, None)
+    _write_settings(current)
 
 
 def app_dir() -> Path:

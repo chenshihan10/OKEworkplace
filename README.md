@@ -18,7 +18,7 @@
 
 - 系统：Windows 10 / 11 64 位；无需单独安装 Python。
 - 安装包：`OKEworkplace_Setup_2.5.3.exe`，按当前 Windows 用户安装到 `%LOCALAPPDATA%\Programs\OKEworkplace`，不需要管理员权限。
-- 首次打开会看到「连接交易所」页：
+- 每次安装后首次打开会看到一次「连接交易所」页（重启不再弹出，卸载重装才恢复）：
   - 不接入 API：点「稍后再说」，只用 OKX 公开行情与本地分析（只读模式）。
   - 接入自己的 API：填写 Key / Secret / Passphrase，点「验证并启用」。凭证经 Windows DPAPI 加密后保存在本机，日志里只保留脱敏片段。
 - 若双击安装包没有反应：右键文件 →「属性」→ 勾选「解除锁定」后再运行，或在 PowerShell 执行 `Unblock-File` 后重试（Windows SmartScreen 对未签名安装包的拦截）。

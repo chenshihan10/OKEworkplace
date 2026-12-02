@@ -37,7 +37,10 @@ if str(_backend_dir) not in sys.path:
     sys.path.insert(0, str(_backend_dir))
 
 from app.core.config import APP_VERSION
-from app.core.paths import DATA_DIR, migrate_legacy_data
+from app.core import paths
+
+# 运行数据目录可能因上次登记的迁移而在启动早期改变，__main__ 里会重新绑定
+DATA_DIR = paths.DATA_DIR
 
 APP_TITLE = f"OKEworkplace v{APP_VERSION} - 交易分析终端"
 # 开发模式给页面带 dev=1 参数，前端据此启用文件变更自动刷新；打包版不带，零开销
@@ -68,6 +71,16 @@ BASE_URL = f"http://{HOST}:{PORT}"
 _APP_LOG_DIR = (_backend_dir if not getattr(sys, 'frozen', False) else DATA_DIR) / "logs"
 _APP_LOG_FILE = _APP_LOG_DIR / "app.log"
 _MUTEX_HANDLE = None
+
+
+def _bind_runtime_paths() -> None:
+    """迁移完成后重新绑定运行路径（日志、启动日志、数据目录）。"""
+    global DATA_DIR, _LOG_DIR, _STARTUP_LOG, _APP_LOG_DIR, _APP_LOG_FILE
+    DATA_DIR = paths.DATA_DIR
+    _LOG_DIR = _backend_dir if not getattr(sys, "frozen", False) else DATA_DIR
+    _STARTUP_LOG = _LOG_DIR / "startup_error.log"
+    _APP_LOG_DIR = (_backend_dir if not getattr(sys, "frozen", False) else DATA_DIR) / "logs"
+    _APP_LOG_FILE = _APP_LOG_DIR / "app.log"
 
 
 def _setup_logging() -> None:
@@ -285,6 +298,41 @@ def _confirm_exit():
     return -1       # 取消
 
 
+def _icon_candidates():
+    """托盘图标候选：与 exe / 快捷方式使用同一份多尺寸 .ico。"""
+    if getattr(sys, "frozen", False):
+        base = Path(sys.executable).resolve().parent
+        return [base / "程序图标.ico", base / "_internal" / "程序图标.ico"]
+    return [_backend_dir.parent / "程序图标.ico", _backend_dir / "程序图标.ico"]
+
+
+def _load_tray_icon_image():
+    """读取 程序图标.ico，按系统托盘小图标尺寸取最清晰的一帧；失败返回 None。"""
+    try:
+        from PIL import Image
+    except Exception:
+        return None
+    for path in _icon_candidates():
+        if not path.is_file():
+            continue
+        try:
+            with Image.open(path) as src:
+                ico = getattr(src, "ico", None)
+                if ico is None or not ico.sizes():
+                    src.load()
+                    return src.copy()
+                try:
+                    # SM_CXSMICON：跟随系统 DPI，避免托盘图标缩放发糊
+                    target = ctypes.windll.user32.GetSystemMetrics(49) or 16
+                except Exception:
+                    target = 16
+                size = min(ico.sizes(), key=lambda item: abs(item[0] - target))
+                return ico.getimage(size).copy()
+        except Exception:
+            continue
+    return None
+
+
 def _start_tray_icon(window_ref):
     """
     v2.2 pystray 系统托盘 - 独立线程运行
@@ -294,11 +342,13 @@ def _start_tray_icon(window_ref):
         import pystray
         from PIL import Image, ImageDraw
 
-        # 创建 64x64 图标
-        icon_img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(icon_img)
-        draw.ellipse([4, 4, 60, 60], fill="#3b82f6")
-        draw.text((16, 14), "OK", fill="white")
+        icon_img = _load_tray_icon_image()
+        if icon_img is None:
+            # 图标文件缺失时的兜底，仅用于避免托盘线程崩溃
+            icon_img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(icon_img)
+            draw.ellipse([4, 4, 60, 60], fill="#3b82f6")
+            draw.text((16, 14), "OK", fill="white")
 
         def on_show(icon, item):
             w = window_ref[0]
@@ -445,7 +495,22 @@ if __name__ == "__main__":
         signal.signal(signal.SIGINT, signal_handler)
         signal.signal(signal.SIGTERM, signal_handler)
 
-    migration = migrate_legacy_data()
+    # 单实例：已有进程在跑时聚焦原窗口并退出，避免两个进程写同一个数据库。
+    # 必须在执行待迁移任务前判断，否则第二个实例可能搬动正在被旧实例写入的数据。
+    if not _acquire_single_instance():
+        focused = _focus_existing_window()
+        logging.getLogger(__name__).warning("检测到已有实例，本次启动退出（聚焦窗口=%s）", focused)
+        if not focused:
+            _notify("OKEworkplace 已在运行",
+                    f"程序已在运行（端口 {PORT}）。\n请从任务栏或系统托盘打开原窗口。")
+        sys.exit(0)
+
+    from app.services.storage_location_service import apply_pending_location_migrations
+
+    apply_pending_location_migrations()
+    _bind_runtime_paths()
+
+    migration = paths.migrate_legacy_data()
     _setup_logging()
     if migration["files"] or migration["dirs"]:
         logging.getLogger(__name__).info(
@@ -455,15 +520,6 @@ if __name__ == "__main__":
             len(migration["files"]),
             "、".join(migration["dirs"]) or "无",
         )
-
-    # 单实例：已有进程在跑时聚焦原窗口并退出，避免两个进程写同一个数据库
-    if not _acquire_single_instance():
-        focused = _focus_existing_window()
-        logging.getLogger(__name__).warning("检测到已有实例，本次启动退出（聚焦窗口=%s）", focused)
-        if not focused:
-            _notify("OKEworkplace 已在运行",
-                    f"程序已在运行（端口 {PORT}）。\n请从任务栏或系统托盘打开原窗口。")
-        sys.exit(0)
 
     print("╔══════════════════════════════════════╗")
     print("║     OKEworkplace - 交易分析终端      ║")

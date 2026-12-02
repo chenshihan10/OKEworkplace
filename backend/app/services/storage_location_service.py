@@ -1,10 +1,12 @@
 """存储位置：数据目录 / 凭证目录 / 诊断包目录的查看、迁移与系统目录选择。
 
-设计取舍：
+设计取舍（参照主流桌面软件的做法）：
 - 位置配置写在 user_root()/settings.json，与数据本身分离，迁移后仍能从默认位置读到；
-- 迁移采用「先复制、校验大小、再写配置」；失败只清理目标目录，源目录始终不动；
-- 数据目录迁移前暂停调度器并 checkpoint 数据库，减少 WAL 未落盘导致的副本不一致；
-- 新位置在下次启动时生效（data / credentials），诊断包目录即时生效。
+- 数据 / 凭证目录只在「下一次启动、数据库尚未打开」时迁移：界面先校验目标并登记，
+  提示重启后再复制、校验、切换、清理，避免运行中的实例继续往旧目录写入造成两份数据；
+- 诊断包目录不承载运行状态，仍然即时迁移；
+- 迁移先复制并校验（文件数/大小、数据库可打开、凭证可解密），通过后才写新位置；
+  失败清理目标、保留原位置；旧文件删不掉时新位置已生效，逐项记录原因并回报「部分完成」。
 """
 from __future__ import annotations
 
@@ -13,9 +15,11 @@ import os
 import shutil
 import sqlite3
 import threading
+from datetime import datetime
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
+from app.core import paths as paths_module
 from app.core.paths import (
     CREDENTIALS_ROOT,
     DATA_DIR,
@@ -25,7 +29,9 @@ from app.core.paths import (
     default_diagnostics_dir,
     diagnostics_dir,
     read_settings,
+    remove_setting,
     resolve_credentials_root,
+    user_root,
     write_setting,
 )
 
@@ -34,11 +40,22 @@ logger = logging.getLogger(__name__)
 _MIGRATION_LOCK = threading.Lock()
 _SKIP_SUFFIXES = (".db-wal", ".db-shm")
 _SKIP_NAMES = ("settings.json",)
+_STATUS_FILE = "storage_migration_status.json"
 
 KIND_SETTING = {
     "data": "data_dir",
     "credentials": "credentials_dir",
     "diagnostics": "diagnostics_dir",
+}
+
+# data / credentials 不能在运行中切换：先登记，重启后由 apply_pending_location_migrations() 执行
+PENDING_SETTING = {
+    "data": "data_dir_pending",
+    "credentials": "credentials_dir_pending",
+}
+PENDING_FROM = {
+    "data": "data_dir_pending_from",
+    "credentials": "credentials_dir_pending_from",
 }
 
 
@@ -66,28 +83,73 @@ def _default_for(kind: str) -> Path:
     raise StorageLocationError(f"未知的存储类型：{kind}")
 
 
-def _pending_restart(setting_key: str, current: Path) -> bool:
-    configured = read_settings().get(setting_key)
-    if not configured:
-        return False
+def _pending_target(kind: str, current: Path) -> str:
+    """已登记但尚未生效的目标；没有则返回空字符串。
+
+    兼容旧版：旧版直接把新位置写进 data_dir，但运行中的 DATA_DIR 仍是旧值。
+    """
+    settings = read_settings()
+    value = settings.get(PENDING_SETTING.get(kind, ""))
+    if not value:
+        configured = settings.get(KIND_SETTING.get(kind, ""))
+        if configured:
+            value = configured
+    if not value:
+        return ""
     try:
-        return Path(configured).resolve() != current.resolve()
+        if Path(value).resolve() == current.resolve():
+            return ""
     except OSError:
-        return True
+        return value
+    return value
+
+
+def _status_path() -> Path:
+    return user_root() / _STATUS_FILE
+
+
+def read_last_migration() -> Optional[dict]:
+    import json
+
+    try:
+        data = json.loads(_status_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_last_migration(record: dict) -> None:
+    import json
+
+    try:
+        target = _status_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError as exc:
+        logger.warning("写入迁移状态失败 %s: %s", target, exc)
 
 
 def get_locations() -> Dict[str, object]:
-    """当前生效位置、默认位置与「已切换但待重启」状态。"""
+    """当前生效位置、默认位置、待重启目标与上一次迁移结果。"""
+    data_current = Path(DATA_DIR)
+    cred_current = Path(CREDENTIALS_ROOT)
+    data_pending = _pending_target("data", data_current)
+    cred_pending = _pending_target("credentials", cred_current)
     return {
         "app_dir": str(app_dir()),
-        "data_dir": str(DATA_DIR),
+        "data_dir": str(data_current),
         "data_default": str(default_data_dir()),
-        "data_pending_restart": _pending_restart("data_dir", Path(DATA_DIR)),
-        "credentials_dir": str(CREDENTIALS_ROOT),
+        "data_pending_restart": bool(data_pending),
+        "data_pending_target": data_pending,
+        "credentials_dir": str(cred_current),
         "credentials_default": str(default_credentials_root()),
-        "credentials_pending_restart": _pending_restart("credentials_dir", Path(CREDENTIALS_ROOT)),
+        "credentials_pending_restart": bool(cred_pending),
+        "credentials_pending_target": cred_pending,
         "diagnostics_dir": str(diagnostics_dir()),
         "diagnostics_default": str(default_diagnostics_dir()),
+        "last_migration": read_last_migration(),
     }
 
 
@@ -248,11 +310,21 @@ def _verify_target(kind: str, target: Path) -> None:
         _verify_credentials(target)
 
 
-def _delete_source(source: Path, copied: list) -> list:
+def _delete_reason(exc: OSError) -> dict:
+    """把 Windows 删除错误翻译成用户能看懂的原因。"""
+    code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+    if code in (32, 33):  # ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
+        return {"reason": "locked", "detail": "文件正被其他进程占用"}
+    if code == 5 or isinstance(exc, PermissionError):
+        return {"reason": "permission", "detail": "没有删除权限（可能属于其他用户或被安全软件保护）"}
+    return {"reason": "other", "detail": str(exc) or "未知错误"}
+
+
+def _delete_source(source: Path, copied: list) -> List[dict]:
     """删除旧位置里已成功迁移的文件，再自底向上清理空目录。
 
     只删本次复制过的文件：settings.json、迁移期间新产生的文件都会保留，
-    凭证目录与数据目录共用父目录时也不会误删。
+    凭证目录与数据目录共用父目录时也不会误删。返回逐项失败原因。
     """
     failed = []
     for rel in copied:
@@ -262,7 +334,7 @@ def _delete_source(source: Path, copied: list) -> list:
         except FileNotFoundError:
             continue
         except OSError as exc:
-            failed.append(f"{rel}（{exc}）")
+            failed.append({"path": str(rel), **_delete_reason(exc)})
 
     dirs = sorted({(source / rel).parent for rel in copied}, key=lambda p: len(p.parts), reverse=True)
     for directory in dirs:
@@ -289,30 +361,6 @@ def _cleanup_target(target: Path, created: bool) -> None:
         logger.warning("清理迁移目标失败 %s: %s", target, exc)
 
 
-def _pause_scheduler() -> bool:
-    try:
-        from app.core.scheduler import scheduler
-
-        if scheduler.running:
-            scheduler.pause()
-            return True
-    except Exception as exc:  # noqa: BLE001 —— 迁移失败不应因调度器状态中止
-        logger.warning("暂停调度器失败: %s", exc)
-    return False
-
-
-def _resume_scheduler(paused: bool) -> None:
-    if not paused:
-        return
-    try:
-        from app.core.scheduler import scheduler
-
-        if scheduler.running:
-            scheduler.resume()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("恢复调度器失败: %s", exc)
-
-
 def _checkpoint_databases(directory: Path) -> None:
     for name in ("signals.db", "user_trades.db", "live_account.db"):
         path = directory / name
@@ -325,12 +373,54 @@ def _checkpoint_databases(directory: Path) -> None:
             logger.warning("数据库 checkpoint 失败 %s: %s", path, exc)
 
 
-def migrate_location(kind: str, target_value: str) -> Dict[str, object]:
-    """把某类存储迁移到新目录，校验通过后删除旧副本。
+def _safe_path(value: Path) -> str:
+    try:
+        return str(value.resolve())
+    except OSError:
+        return str(value)
 
-    顺序：校验目标 → 暂停写入并 checkpoint → 复制 → 数量/大小校验 →
-    关键文件可用性校验（库可打开、凭证可解密）→ 写配置 → 删除旧文件。
-    复制或校验失败时清理目标、保留旧数据；删除失败时新位置已生效，旧数据保留并提示。
+
+def _clear_pending(kind: str) -> None:
+    remove_setting(PENDING_SETTING[kind])
+    remove_setting(PENDING_FROM[kind])
+
+
+def _migration_record(kind: str, source: Path, target: Path, status: str,
+                      count: int, total: int, failed: list, message: str) -> dict:
+    return {
+        "kind": kind,
+        "status": status,  # completed | partial | failed | pending_restart
+        "from": _safe_path(source),
+        "to": _safe_path(target),
+        "files": count,
+        "bytes": total,
+        "source_removed": status == "completed",
+        "source_kept_files": failed[:20],
+        "kept_settings": (source / "settings.json").is_file() and kind == "credentials",
+        "need_restart": False,
+        "message": message,
+        "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+
+
+def _activate_location(kind: str, target: Path) -> None:
+    """把本次启动内已生效的新位置同步给后续导入的模块。"""
+    global DATA_DIR, CREDENTIALS_ROOT
+    if kind == "data":
+        DATA_DIR = target
+        paths_module.DATA_DIR = target
+    elif kind == "credentials":
+        CREDENTIALS_ROOT = target
+        paths_module.CREDENTIALS_ROOT = target
+
+
+def migrate_location(kind: str, target_value: str) -> Dict[str, object]:
+    """更改存储位置。
+
+    data / credentials：只做目标校验并登记，重启后由
+    apply_pending_location_migrations() 在数据库打开前完成复制、校验与切换，
+    避免运行中的实例继续写旧目录，造成新旧两处都有新数据。
+    diagnostics：不承载运行状态，立即复制、校验、切换并清理旧文件。
     """
     if kind not in KIND_SETTING:
         raise StorageLocationError(f"未知的存储类型：{kind}")
@@ -342,16 +432,26 @@ def migrate_location(kind: str, target_value: str) -> Dict[str, object]:
     setting_key = KIND_SETTING[kind]
 
     with _MIGRATION_LOCK:
+        if kind in PENDING_SETTING and _pending_value(kind):
+            raise StorageLocationError("已有一项待重启的迁移，请先退出并重新打开程序完成迁移")
         created = not target.exists()
         _validate_target(kind, source, target)
-        paused = False
+        count, total = _measure(kind, source)
+
+        if kind in PENDING_SETTING:
+            write_setting(PENDING_SETTING[kind], _safe_path(target))
+            write_setting(PENDING_FROM[kind], _safe_path(source))
+            logger.info("已登记存储迁移 %s: %s -> %s（重启后执行）", kind, source, target)
+            return {
+                **_migration_record(
+                    kind, source, target, "pending_restart", count, total, [],
+                    "已登记迁移；退出并重新打开程序后自动完成，当前仍使用原位置",
+                ),
+                "need_restart": True,
+            }
+
         copied: list = []
-        count = 0
-        total = 0
         try:
-            if kind == "data":
-                paused = _pause_scheduler()
-                _checkpoint_databases(source)
             if source.is_dir():
                 expected_count, expected_bytes = _measure(kind, source)
                 count, total, copied = _copy_tree(kind, source, target)
@@ -359,33 +459,101 @@ def migrate_location(kind: str, target_value: str) -> Dict[str, object]:
                     raise StorageLocationError("复制中断，文件数不完整")
                 _verify_copy(target, expected_count, expected_bytes)
             _verify_target(kind, target)
-            write_setting(setting_key, str(target.resolve()))
+            write_setting(setting_key, _safe_path(target))
         except Exception as exc:
             _cleanup_target(target, created)
             if isinstance(exc, StorageLocationError):
                 raise
             raise StorageLocationError(f"迁移失败：{exc}") from exc
-        finally:
-            _resume_scheduler(paused)
 
-        # 新位置已生效；删除旧副本失败不会影响可用性，保留旧数据并回报
         failed = _delete_source(source, copied) if copied else []
-        skipped = (source / "settings.json").is_file() and kind == "credentials"
 
-    logger.info("存储位置已切换 %s: %s -> %s（删除旧副本 %s）", kind, source, target,
-                "失败" if failed else "完成")
-    return {
-        "kind": kind,
-        "from": str(source),
-        "to": str(target.resolve()),
-        "files": count,
-        "bytes": total,
-        "source_removed": not failed,
-        "source_kept_files": failed[:10],
-        "kept_settings": skipped,
-        # 数据 / 凭证目录在启动时确定，需重启；诊断包目录即时生效
-        "need_restart": kind in ("data", "credentials"),
-    }
+    status = "partial" if failed else "completed"
+    message = (
+        f"已切换到新位置，但旧位置有 {len(failed)} 个文件未能删除，已保留"
+        if failed else "迁移完成，旧位置已清理"
+    )
+    logger.info("存储位置已切换 %s: %s -> %s（%s）", kind, source, target,
+                "部分完成" if failed else "完成")
+    record = _migration_record(kind, source, target, status, count, total, failed, message)
+    _write_last_migration(record)
+    return record
+
+
+def _pending_value(kind: str) -> str:
+    return read_settings().get(PENDING_SETTING.get(kind, ""), "")
+
+
+def _apply_pending_one(kind: str, source: Path, target: Path) -> dict:
+    """在启动早期执行一项已登记的迁移；任何失败都保留原位置。"""
+    created = not target.exists()
+    try:
+        _validate_target(kind, source, target)
+    except Exception as exc:
+        _clear_pending(kind)
+        record = _migration_record(kind, source, target, "failed", 0, 0, [],
+                                   f"迁移失败：{exc}")
+        _write_last_migration(record)
+        logger.error("存储迁移失败 %s: %s -> %s（%s）", kind, source, target, exc)
+        return record
+
+    copied: list = []
+    count = 0
+    total = 0
+    try:
+        if source.is_dir():
+            if kind == "data":
+                _checkpoint_databases(source)
+            expected_count, expected_bytes = _measure(kind, source)
+            count, total, copied = _copy_tree(kind, source, target)
+            if count != expected_count:
+                raise StorageLocationError("复制中断，文件数不完整")
+            _verify_copy(target, expected_count, expected_bytes)
+        _verify_target(kind, target)
+        write_setting(KIND_SETTING[kind], _safe_path(target))
+    except Exception as exc:
+        _cleanup_target(target, created)
+        _clear_pending(kind)
+        record = _migration_record(kind, source, target, "failed", 0, 0, [],
+                                   f"迁移失败：{exc}")
+        _write_last_migration(record)
+        logger.error("存储迁移失败 %s: %s -> %s（%s）", kind, source, target, exc)
+        return record
+
+    failed = _delete_source(source, copied) if copied else []
+    _clear_pending(kind)
+    status = "partial" if failed else "completed"
+    message = (
+        f"已切换到新位置，但旧位置有 {len(failed)} 个文件未能删除，已保留"
+        if failed else "迁移完成，旧位置已清理"
+    )
+    record = _migration_record(kind, source, target, status, count, total, failed, message)
+    _write_last_migration(record)
+    logger.info("启动迁移完成 %s: %s -> %s（%s）", kind, source, target,
+                "部分完成" if failed else "完成")
+    return record
+
+
+def apply_pending_location_migrations() -> List[dict]:
+    """启动早期调用：执行已登记的数据 / 凭证迁移。
+
+    必须在本进程打开数据库、写日志之前调用；失败的迁移会回滚目标并继续使用原位置。
+    """
+    results: List[dict] = []
+    for kind in ("data", "credentials"):
+        settings = read_settings()
+        target_value = settings.get(PENDING_SETTING[kind])
+        if not target_value:
+            continue
+        source_value = settings.get(PENDING_FROM[kind])
+        source = Path(source_value) if source_value else _current_source(kind)
+        target = Path(target_value)
+        with _MIGRATION_LOCK:
+            result = _apply_pending_one(kind, source, target)
+        if result.get("status") in ("completed", "partial"):
+            _activate_location(kind, target)
+        results.append(result)
+    return results
 
 
 def pick_directory(title: str = "选择文件夹") -> str:

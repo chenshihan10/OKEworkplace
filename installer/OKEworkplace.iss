@@ -75,6 +75,8 @@ Filename: "{app}\{#MyAppExeName}"; Description: "立即启动 {#MyAppName}"; Fla
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+; 首次引导标记由程序运行时写入；卸载时清掉，重装后才会再次出现一次
+Type: files; Name: "{app}\.first_run_done"
 ; 旧版本曾把启动日志写在安装目录，这里顺手清理
 Type: files; Name: "{app}\startup.log"
 Type: files; Name: "{app}\startup_error.log"

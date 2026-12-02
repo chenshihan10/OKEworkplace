@@ -10,6 +10,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+# 必须在其它业务模块导入前执行：完成上次登记的数据 / 凭证迁移后再确定 DATA_DIR。
+from app.services.storage_location_service import apply_pending_location_migrations
+
+apply_pending_location_migrations()
+
 from app.core.config import APP_VERSION
 from app.core.scheduler import start_scheduler, stop_scheduler
 from app.routes import (

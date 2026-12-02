@@ -640,18 +640,55 @@ function initInfoPanels() {
       const loc = await locRes.json();
       setText('[data-about-version]', env.app_version || '--');
       setText('[data-about-app-dir]', env.app_dir || '--');
-      setText('[data-about-data-dir]', env.data_dir || loc.data_dir || '--');
+      setText('[data-about-data-dir]', loc.data_dir || env.data_dir || '--');
       setText('[data-about-storage]', cred.storage_dir || '--');
       setText('[data-about-diagnostics]', loc.diagnostics_dir || '--');
       const pending = [];
-      if (loc.data_pending_restart) pending.push('数据目录');
-      if (loc.credentials_pending_restart) pending.push('凭证目录');
+      if (loc.data_pending_restart) {
+        pending.push(`数据目录 → ${loc.data_pending_target}`);
+      }
+      if (loc.credentials_pending_restart) {
+        pending.push(`凭证存储 → ${loc.credentials_pending_target}`);
+      }
       const pendingEl = document.querySelector('[data-about-pending]');
       if (pendingEl) {
         pendingEl.hidden = pending.length === 0;
         pendingEl.textContent = pending.length
-          ? `已选择新的${pending.join('、')}，重启程序后生效。`
+          ? `已登记迁移：${pending.join('；')}。退出并重新打开程序后自动完成，当前仍使用原位置。`
           : '';
+      }
+      const migrationEl = document.querySelector('[data-about-migration]');
+      if (migrationEl) {
+        const last = loc.last_migration;
+        if (!last || !last.kind) {
+          migrationEl.hidden = true;
+          migrationEl.textContent = '';
+        } else {
+          const label = LOCATION_LABELS[last.kind] || last.kind;
+          const statusText = {
+            completed: '完成',
+            partial: '部分完成',
+            failed: '失败',
+            pending_restart: '待重启',
+          }[last.status] || last.status || '未知';
+          const when = last.at ? new Date(last.at).toLocaleString('zh-CN') : '';
+          let text = `上次迁移${when ? `（${when}）` : ''}：${label} ${statusText}`;
+          const kept = last.source_kept_files || [];
+          if (last.status === 'partial') {
+            const reasons = kept.slice(0, 5)
+              .map((item) => `${item.path}：${item.detail || item.reason || '未能删除'}`)
+              .join('；');
+            text += `。旧位置保留了 ${kept.length} 个文件（${reasons}${kept.length > 5 ? ' 等' : ''}），位置在 ${last.from}，确认无用后可手动删除。`;
+          } else if (last.status === 'failed') {
+            text += `。${last.message || '迁移未完成'}；仍使用原位置 ${last.from}。`;
+          } else if (last.status === 'completed') {
+            text += `，新位置为 ${last.to}，旧位置已清理。`;
+          } else if (last.to) {
+            text += `，目标位置 ${last.to}。`;
+          }
+          migrationEl.hidden = false;
+          migrationEl.textContent = text;
+        }
       }
       const disclaimer = cred.disclaimer || {};
       setText('[data-about-disclaimer-version]', disclaimer.version || '--');
@@ -698,16 +735,21 @@ function initInfoPanels() {
       if (!picked.path) return;
       const tip = kind === 'diagnostics'
         ? `诊断包以后保存到：\n${picked.path}\n\n继续吗？`
-        : `将把${label}迁移到：\n${picked.path}\n\n迁移完成后会自动删除原位置的数据（不再保留副本）。继续吗？`;
+        : `将把${label}迁移到：\n${picked.path}\n\n退出并重新打开程序后自动完成迁移；复制和校验通过后才删除原位置副本。继续吗？`;
       if (!window.confirm(tip)) return;
-      btn.textContent = '迁移中…';
+      btn.textContent = '处理中…';
       const result = await postJson('/api/v3/settings/migrate', { kind, target: picked.path });
-      const kept = result.source_removed === false;
-      showToast(kept
-        ? `${label}已切换到新位置；旧文件有 ${result.source_kept_files?.length || 0} 项未能删除，已保留`
-        : (result.need_restart
-          ? `${label}已切换并清理旧位置，请重启程序生效`
-          : `${label}已切换到新位置，旧文件已清理`));
+      const kept = result.source_kept_files || [];
+      if (result.status === 'pending_restart') {
+        showToast(`${label}迁移已登记：退出并重新打开程序后自动迁移到 ${result.to}；当前仍使用 ${result.from}`);
+      } else if (result.status === 'partial') {
+        const first = kept[0] ? `${kept[0].path}（${kept[0].detail || kept[0].reason}）` : '';
+        showToast(`${label}已切换到 ${result.to}，但旧位置有 ${kept.length} 个文件未能删除：${first}；详见设置 → 关于`);
+      } else if (result.status === 'failed') {
+        showToast(`${label}迁移失败：${result.message || '未知错误'}；仍使用原位置 ${result.from}`);
+      } else {
+        showToast(`${label}已切换到 ${result.to}，旧文件已清理`);
+      }
       loadAbout();
     } catch (error) {
       showToast(`${label}更改失败：${error.message}`);

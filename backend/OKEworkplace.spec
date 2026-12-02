@@ -17,6 +17,8 @@ for pkg in ['requests', 'fastapi', 'uvicorn', 'apscheduler', 'webview', 'certifi
 datas += [
     ('..\\frontend', 'frontend'),
     ('..\\VERSION', '.'),
+    # 托盘图标与 exe / 快捷方式统一来源；安装包会再复制一份到 exe 同级
+    ('..\\程序图标.ico', '.'),
 ]
 
 block_cipher = None
