@@ -136,6 +136,7 @@ class MultiTimeframeService:
         return {
             "timeframe": timeframe,
             "bar": normalize_bar(timeframe),
+            "ref_price": price,
             "direction": analysis.direction,
             "score": analysis.score,
             "level": analysis.level,

@@ -1,5 +1,5 @@
 /** 多周期（MTF）矩阵渲染 */
-import { dirIcons } from '../utils/format.js';
+import { dirIcons, fmtNumber } from '../utils/format.js';
 import { getMtfItems, getMtfTimeframes } from '../stores/mtfStore.js';
 
 const RESONANCE = {
@@ -13,6 +13,20 @@ const RESONANCE = {
 
 const DIR_LABEL = { LONG: '多', SHORT: '空', NEUTRAL: '中性' };
 const EMA_STACK = { bull: '多头排列', bear: '空头排列', mixed: '均线纠缠', unknown: '-' };
+
+function stopLabel(row) {
+  const pos = row.position;
+  if (!pos || !pos.available || pos.stop_distance_pct == null) return '';
+  const pct = pos.stop_distance_pct;
+  const dir = row.direction;
+  if (row.ref_price && (dir === 'LONG' || dir === 'SHORT')) {
+    const sl = dir === 'LONG'
+      ? row.ref_price * (1 - pct / 100)
+      : row.ref_price * (1 + pct / 100);
+    return `参考止损 ${fmtNumber(sl)}（${pct}%）`;
+  }
+  return `参考止损 ${pct}%`;
+}
 
 function cell(row) {
   const dir = row.direction || 'NEUTRAL';
@@ -37,7 +51,7 @@ function cell(row) {
         <span>ATR: ${row.atr_pct != null ? row.atr_pct + '%' : '-'}</span>
         ${row.position && row.position.available
           ? `<span style="color:#cbd5e1;">波动 ${row.position.vol_regime_label || '-'}（${row.position.atr_percentile ?? '-'} 分位）
-             · 止损 ${row.position.stop_distance_pct}% · 仓位 ≤ ${row.position.suggested_position_pct}%</span>`
+             · ${stopLabel(row)} · 仓位 ≤ ${row.position.suggested_position_pct}%</span>`
           : ''}
       </div>
     </div>`;
