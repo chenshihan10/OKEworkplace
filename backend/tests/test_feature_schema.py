@@ -61,8 +61,8 @@ def test_performance_overview_defaults_to_new_schema(tmp_path):
     assert both["overall"]["predictions"] == 2
 
 
-def test_logger_writes_schema2_snapshot(tmp_path):
-    """新预测的特征快照必须是 schema=2，且带资金费率分位与仓位参数。"""
+def test_logger_writes_schema3_snapshot(tmp_path):
+    """新预测的特征快照必须是 schema=3：带资金费率分位、仓位参数与下行风险刻度。"""
     from app.core.config import settings
     from app.services.prediction_logger import PredictionLogger
 
@@ -82,19 +82,33 @@ def test_logger_writes_schema2_snapshot(tmp_path):
         "timeframe": "15m",
         "price": 100.0,
         "ema20": 100.0, "ema60": 99.0, "ema120": 98.0, "atr14": 0.5,
-        "position": {"atr_pct": 0.5, "atr_percentile": 70.0, "vol_regime": "NORMAL",
-                     "suggested_position_pct": 25.0},
+        "position": {
+            "atr_pct": 0.5, "atr_percentile": 70.0, "vol_regime": "NORMAL",
+            "suggested_position_pct": 25.0, "stop_distance_pct": 1.3,
+            "base_stop_distance_pct": 1.0,
+            "downside_scale": {
+                "available": True, "schema_version": 1, "as_of": "2026-11-30",
+                "bucket": "HIGH", "percentile": 82.0,
+                "position_factor": 0.75, "stop_factor": 1.3,
+            },
+        },
         "funding_rate_dict": {"funding_rate": 0.02, "percentile": 88.0},
     }
     pid = logger.maybe_log("BTC-USDT", signal, 100.0)
     assert pid is not None
     payload = db.get_prediction_features(pid)
-    assert payload["schema"] == 2
+    assert payload["schema"] == 3
     assert payload["funding_rate"]["percentile"] == 88.0
     assert payload["funding_rate"]["window_periods"] == 100
     assert payload["volatility"]["stop_multiplier"] == settings.atr_stop_multiplier
     assert payload["volatility"]["risk_per_trade_pct"] == settings.risk_per_trade_pct
     assert payload["volatility"]["max_position_pct"] == settings.max_position_pct
+    # R 的分母使用最终止损距离，并保留调整前的值便于追溯
+    assert payload["volatility"]["stop_distance_pct"] == 1.3
+    assert payload["volatility"]["base_stop_distance_pct"] == 1.0
+    assert payload["risk_scale"]["available"] is True
+    assert payload["risk_scale"]["bucket"] == "HIGH"
+    assert payload["risk_scale"]["as_of"] == "2026-11-30"
 
 
 def test_trend_filters_by_schema(tmp_path):

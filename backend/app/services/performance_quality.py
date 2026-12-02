@@ -362,8 +362,11 @@ class PerformanceQuality:
             payload = json.loads(zlib.decompress(blob))
         except Exception:  # noqa: BLE001
             return None
-        if schema == 2:
+        if schema in (2, 3):
             vol = payload.get("volatility") or {}
+            if schema >= 3 and vol.get("stop_distance_pct"):
+                # schema 3 起止损距离可能被下行风险分位放宽，R 的分母以实际距离为准
+                return round(float(vol["stop_distance_pct"]), 4)
             atr, mult = vol.get("atr_pct"), vol.get("stop_multiplier")
         else:
             ind = (payload.get("analysis") or {}).get("indicators") or {}

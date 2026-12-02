@@ -198,6 +198,20 @@ class SignalDB:
                 payload_z_bytes INTEGER NOT NULL,
                 payload_z BLOB NOT NULL
             )''')
+            # 下行风险刻度快照（HAR + RS⁻）：按「品种 + 周期 + 口径版本 + 交易日」去重
+            # 只存内部风险度量，不含任何交易信号；schema_version 用于新旧口径隔离
+            conn.execute('''CREATE TABLE IF NOT EXISTS risk_scale_snapshots (
+                symbol TEXT NOT NULL,
+                bar TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                as_of TEXT NOT NULL,
+                computed_at TEXT NOT NULL,
+                sample_days INTEGER,
+                bucket TEXT,
+                percentile REAL,
+                payload_z BLOB NOT NULL,
+                PRIMARY KEY (symbol, bar, schema_version, as_of)
+            )''')
             self._create_indexes(conn)
             finish_migrations(conn, pending)
             self._repair_prediction_status(conn)
@@ -690,6 +704,89 @@ class SignalDB:
             row = conn.execute(
                 "SELECT payload_z FROM prediction_features WHERE prediction_id = ?",
                 (prediction_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return json.loads(zlib.decompress(row[0]).decode("utf-8"))
+
+    def update_prediction_feature_payload(self, prediction_id: int, payload: dict) -> bool:
+        """只回写 payload，保留原始 created_at 与 schema_version（用于补齐风险刻度）。"""
+        raw = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        packed = zlib.compress(raw, 6)
+        with self._connect() as conn:
+            conn.execute(
+                """UPDATE prediction_features
+                   SET payload_bytes = ?, payload_z_bytes = ?, payload_z = ?
+                   WHERE prediction_id = ?""",
+                (len(raw), len(packed), packed, prediction_id),
+            )
+        return True
+
+    def list_prediction_features(self, schema_version: int, limit: int = 500):
+        """按口径版本列出特征快照（供补齐风险刻度时扫描）。"""
+        with self._connect() as conn:
+            return conn.execute(
+                """SELECT prediction_id, symbol, created_at, payload_z
+                   FROM prediction_features WHERE schema_version = ?
+                   ORDER BY prediction_id DESC LIMIT ?""",
+                (schema_version, limit),
+            ).fetchall()
+
+    def get_risk_scale_before(self, symbol: str, as_of: str, bar: str = "1D",
+                              schema_version: int = 1) -> Optional[dict]:
+        """取该品种在指定日期之前最近的一条刻度，避免用未来数据补齐。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT payload_z FROM risk_scale_snapshots
+                   WHERE symbol = ? AND bar = ? AND schema_version = ? AND as_of < ?
+                   ORDER BY as_of DESC LIMIT 1""",
+                (symbol, bar, schema_version, as_of),
+            ).fetchone()
+        if not row:
+            return None
+        return json.loads(zlib.decompress(row[0]).decode("utf-8"))
+
+    def save_risk_scale(self, payload: dict) -> bool:
+        """保存下行风险刻度快照；同一品种同一交易日同一口径只保留一条。"""
+        raw = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        packed = zlib.compress(raw, 6)
+        samples = (payload.get("samples") or {}).get("daily_days")
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO risk_scale_snapshots
+                   (symbol, bar, schema_version, as_of, computed_at,
+                    sample_days, bucket, percentile, payload_z)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    payload.get("symbol"), payload.get("bar") or "1D",
+                    int(payload.get("schema_version") or 1),
+                    payload.get("as_of"), payload.get("computed_at"),
+                    samples, payload.get("bucket"), payload.get("percentile"), packed,
+                ),
+            )
+        return True
+
+    def get_latest_risk_scale(self, symbol: str, bar: str = "1D",
+                              schema_version: int = 1) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT payload_z FROM risk_scale_snapshots
+                   WHERE symbol = ? AND bar = ? AND schema_version = ?
+                   ORDER BY as_of DESC LIMIT 1""",
+                (symbol, bar, schema_version),
+            ).fetchone()
+        if not row:
+            return None
+        return json.loads(zlib.decompress(row[0]).decode("utf-8"))
+
+    def get_risk_scale(self, symbol: str, as_of: str, bar: str = "1D",
+                       schema_version: int = 1) -> Optional[dict]:
+        """按交易日取快照，供离线对照把每个预测映射到当时的风险分档。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT payload_z FROM risk_scale_snapshots
+                   WHERE symbol = ? AND bar = ? AND schema_version = ? AND as_of = ?""",
+                (symbol, bar, schema_version, as_of),
             ).fetchone()
         if not row:
             return None

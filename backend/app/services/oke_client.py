@@ -447,6 +447,77 @@ class OKEClient:
             })
         return candles
 
+    def _request_with_backoff(self, path: str, params: dict, attempts: int = 3) -> dict:
+        """公开行情的大批量分页请求：遇到限频按 2/4/8 秒退避重试。"""
+        last_error = None
+        for attempt in range(attempts):
+            try:
+                return self._request(path, params)
+            except Exception as exc:  # noqa: BLE001 —— 只在限频/瞬时网络错误时重试
+                last_error = exc
+                text = str(exc).lower()
+                retryable = any(k in text for k in ("429", "rate", "timeout", "timed out", "connection"))
+                if attempt == attempts - 1 or not retryable:
+                    raise
+                time.sleep(2 ** (attempt + 1))
+        raise last_error  # pragma: no cover —— 上面的 raise 已覆盖
+
+    def fetch_history_candles(self, symbol: str, timeframe: str = "1D",
+                              days: int = 900, page_limit: int = 100,
+                              pause_seconds: float = 0.15,
+                              max_pages: int = 200):
+        """按天回补公开历史 K 线（100 根/页，升序返回）。
+
+        与 `fetch_candles_range` 的区别：这里按「天数」拉长历史，供下行风险刻度
+        的日频模型使用；限频会退避重试，翻页间主动停顿，避免打满 OKX 配额。
+        """
+        inst_id = self._symbol_to_inst_id(symbol)
+        page_limit = max(1, min(int(page_limit), 100))
+        start_ms = int((time.time() - max(1, days) * 86400) * 1000)
+        upper = int(time.time() * 1000)
+        collected = {}
+        for _ in range(max(1, max_pages)):
+            payload = self._request_with_backoff(
+                "/api/v5/market/history-candles",
+                {"instId": inst_id, "bar": normalize_bar(timeframe),
+                 "after": str(upper), "limit": str(page_limit)},
+            )
+            data = payload.get("data") or []
+            if not data:
+                break
+            page_oldest = None
+            for row in data:
+                try:
+                    ts = int(row[0])
+                except (TypeError, ValueError):
+                    continue
+                if ts < start_ms:
+                    continue
+                collected[ts] = row
+                page_oldest = ts if page_oldest is None else min(page_oldest, ts)
+            if len(data) < page_limit or page_oldest is None or page_oldest <= start_ms:
+                break
+            upper = page_oldest
+            if pause_seconds:
+                time.sleep(pause_seconds)
+
+        candles = []
+        for ts in sorted(collected):
+            row = collected[ts]
+            candles.append({
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "ts": row[0],
+                "open": float(row[1]),
+                "high": float(row[2]),
+                "low": float(row[3]),
+                "close": float(row[4]),
+                "volume": float(row[5]),
+                "confirm": row[8] if len(row) > 8 else "1",
+                "source": "okx",
+            })
+        return candles
+
     def fetch_open_interest(self, symbol: str) -> dict:
         inst_id = self._symbol_to_inst_id(symbol)
         payload = self._request("/api/v5/public/open-interest", {"instId": inst_id})

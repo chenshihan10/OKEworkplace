@@ -19,8 +19,12 @@ from app.services.db_store import SignalDB
 from app.services.market_regime import classify_from_signal
 
 PRICE_TYPE = "candle_close"
-# 特征快照口径版本：1 = 旧口径（funding 恒 7、无仓位参数），2 = v2.5.2 起的分位/仓位口径
-FEATURE_SCHEMA_VERSION = 2
+# 特征快照口径版本：
+#   1 = 旧口径（funding 恒 7、无仓位参数）
+#   2 = v2.5.2 起的分位/仓位口径
+#   3 = 2.5.3 起加入下行风险刻度（HAR + RS⁻），止损距离可能已被风险分位调整
+# 新口径必须升版本，避免与旧样本混算。
+FEATURE_SCHEMA_VERSION = 3
 FUNDING_WINDOW_PERIODS = 100
 FUNDING_WINDOW_APPROX_DAYS = 33
 
@@ -76,6 +80,14 @@ class PredictionLogger:
         if last and last.get("direction") == direction:
             elapsed = self._elapsed_minutes(last.get("created_at"))
             if elapsed is not None and elapsed < settings.prediction_min_interval_minutes:
+                return None
+
+        # 风险刻度未就绪时不落库：否则会写下 risk_scale 为空的 schema 3 快照，
+        # 与后续样本混算。行情每 5 秒刷新一次，刻度算完后本根 K 线会自动补写。
+        position = (signal or {}).get("position") or {}
+        if settings.risk_scale_enabled and position.get("available"):
+            downside = position.get("downside_scale") or {}
+            if not downside.get("available"):
                 return None
 
         regime = classify_from_signal(signal or {}, entry_price)
@@ -156,10 +168,63 @@ class PredictionLogger:
                 "risk_per_trade_pct": settings.risk_per_trade_pct,
                 "max_position_pct": settings.max_position_pct,
                 "suggested_position_pct": position.get("suggested_position_pct"),
+                # 最终止损距离（可能已被下行风险分位放宽），R 的分母以此为准
+                "stop_distance_pct": position.get("stop_distance_pct"),
+                "base_stop_distance_pct": position.get("base_stop_distance_pct"),
+                "base_suggested_position_pct": position.get("base_suggested_position_pct"),
             },
+            "risk_scale": self._risk_scale_payload(position.get("downside_scale") or {}),
             "mark_price": signal.get("mark_price"),
             "index_price": signal.get("index_price"),
             "strategy_version": APP_VERSION,
+        }
+
+    def backfill_risk_scale(self, limit: int = 500) -> dict:
+        """补齐冷启动时写下的空风险刻度。
+
+        只使用预测日之前最近的一条快照，避免用未来数据回填；补写的记录会带
+        `backfilled: true`，与预测当时就带刻度的样本可区分。
+        """
+        filled = 0
+        unfillable = 0
+        for prediction_id, symbol, created_at, _blob in self._db.list_prediction_features(
+            FEATURE_SCHEMA_VERSION, limit
+        ):
+            payload = self._db.get_prediction_features(prediction_id)
+            if not payload:
+                continue
+            if (payload.get("risk_scale") or {}).get("available"):
+                continue
+            day = str(created_at or "")[:10]
+            snapshot = self._db.get_risk_scale_before(symbol, day) if day else None
+            if not snapshot:
+                unfillable += 1
+                continue
+            block = self._risk_scale_payload({**snapshot, "available": True})
+            block["backfilled"] = True
+            payload["risk_scale"] = block
+            self._db.update_prediction_feature_payload(prediction_id, payload)
+            filled += 1
+        return {"filled": filled, "unfillable": unfillable}
+
+    @staticmethod
+    def _risk_scale_payload(scale: dict) -> dict:
+        """风险刻度的可追溯快照：口径版本、as_of、样本数都留档，便于日后复核。
+
+        只做内部评估，不进入任何对外信号；forecast_rs 是下行半方差的原始预测值，
+        不是 VaR，也不作为阈值使用。
+        """
+        if not scale.get("available"):
+            return {"available": False, "reason": scale.get("reason") or "未启用"}
+        return {
+            "available": True,
+            "schema_version": scale.get("schema_version"),
+            "as_of": scale.get("as_of"),
+            "bucket": scale.get("bucket"),
+            "percentile": scale.get("percentile"),
+            "samples": scale.get("samples"),
+            "position_factor": scale.get("position_factor"),
+            "stop_factor": scale.get("stop_factor"),
         }
 
     @staticmethod

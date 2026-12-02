@@ -1,4 +1,5 @@
 import atexit
+import logging
 from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -78,6 +79,22 @@ def sync_account_jobs() -> None:
         coalesce=True,
         next_run_time=datetime.now(timezone.utc) + timedelta(minutes=5),
     )
+
+
+def _refresh_risk_scale() -> None:
+    """下行风险刻度：按天缓存，未过期时直接跳过（不会产生请求）。"""
+    from app.services.downside_risk_service import downside_risk_service
+    from app.services.prediction_logger import prediction_logger
+
+    symbols = [item.symbol for item in market_service.list_watch_items()]
+    downside_risk_service.refresh_all(symbols)
+    # 冷启动期间写下的空刻度在这里补齐（只用预测日之前的快照，不会穿越）
+    try:
+        result = prediction_logger.backfill_risk_scale()
+        if result.get("filled"):
+            logging.getLogger(__name__).info("risk scale backfilled: %s", result)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("risk scale backfill skipped: %s", exc)
 
 
 def stop_scheduler() -> None:
@@ -161,6 +178,18 @@ def start_scheduler() -> None:
         )
     # 实盘只读：按当前授权状态注册任务；无凭证时不注册，服务内部也会直接跳过
     sync_account_jobs()
+    # 下行风险刻度（HAR + RS⁻）：每 30 分钟检查一次，实际按天/按 6 小时缓存刷新
+    if settings.risk_scale_enabled:
+        scheduler.add_job(
+            _refresh_risk_scale,
+            "interval",
+            minutes=30,
+            id="risk_scale_refresh",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=90),
+        )
     # 自动备份：每 5 分钟检查一次；运行满 5 分钟首跑，之后按累计运行时长触发，数据无变化则跳过
     scheduler.add_job(
         backup_service.maybe_backup,

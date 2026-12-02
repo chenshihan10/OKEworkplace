@@ -108,6 +108,11 @@ class Settings(BaseModel):
     risk_per_trade_pct: float = Field(default=0.25)  # 单笔愿意承担的资金百分比
     max_position_pct: float = Field(default=50.0)    # 建议仓位上限（名义敞口占权益）
     atr_stop_multiplier: float = Field(default=2.0)  # 止损距离 = N × ATR%
+    # 下行风险刻度（HAR + RS⁻）：只影响仓位与止损距离，不参与方向与评分
+    risk_scale_enabled: bool = Field(default=True)
+    risk_scale_lookback_days: int = Field(default=900)
+    risk_scale_refresh_hours: int = Field(default=6)
+    risk_scale_min_history: int = Field(default=60)
     # 自动备份（按运行时长触发，非墙钟）
     backup_dir: str = Field(default="")
     backup_keep: int = Field(default=3)
@@ -226,6 +231,11 @@ def build_settings() -> Settings:
         account_reconcile_tolerance_pct=float(
             os.getenv("OKE_ACCOUNT_RECONCILE_TOLERANCE_PCT", "20")
         ),
+        # 下行风险刻度（内部风险度量，不输出信号）
+        risk_scale_enabled=os.getenv("OKE_RISK_SCALE_ENABLED", "true").lower() == "true",
+        risk_scale_lookback_days=int(os.getenv("OKE_RISK_SCALE_LOOKBACK_DAYS", "900")),
+        risk_scale_refresh_hours=int(os.getenv("OKE_RISK_SCALE_REFRESH_HOURS", "6")),
+        risk_scale_min_history=int(os.getenv("OKE_RISK_SCALE_MIN_HISTORY", "60")),
     )
 
 

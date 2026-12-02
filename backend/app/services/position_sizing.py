@@ -102,3 +102,59 @@ def volatility_profile(candles: List[dict], atr14: Optional[float],
         "max_position_pct": settings.max_position_pct,
         "note": "建议仓位 = 名义敞口占权益比例（不是保证金占用）；按可用资金百分比计，不构成方向建议",
     }
+
+
+def apply_downside_scale(profile: Dict, scale: Optional[Dict]) -> Dict:
+    """把下行风险刻度接到建议仓位与止损距离上；方向与评分完全不参与。
+
+    scale 来自 downside_risk_service（HAR + RS⁻ 的分位分档）。分位越高：
+    仓位按比例收缩、止损按比例放宽，保持「单笔风险预算」不变。
+    刻度不可用时保留原有 ATR 口径，并明确标注原因。
+    """
+    if not isinstance(profile, dict) or not profile.get("available"):
+        return profile
+    if not scale or not scale.get("available"):
+        profile["downside_scale"] = {
+            "available": False,
+            "reason": (scale or {}).get("reason") or "尚未计算",
+        }
+        return profile
+
+    position_factor = float(scale.get("position_factor") or 1.0)
+    stop_factor = float(scale.get("stop_factor") or 1.0)
+    base_stop = profile.get("stop_distance_pct")
+    base_position = profile.get("suggested_position_pct")
+
+    if base_stop:
+        adjusted_stop = round(base_stop * stop_factor, 3)
+        adjusted_position = None
+        if adjusted_stop > 0:
+            adjusted_position = min(
+                settings.max_position_pct,
+                settings.risk_per_trade_pct / adjusted_stop * 100 * position_factor,
+            )
+        profile["base_stop_distance_pct"] = base_stop
+        profile["base_suggested_position_pct"] = base_position
+        # 系数为 1 时保持原值，避免四舍五入造成无意义的变化
+        if position_factor != 1.0 or stop_factor != 1.0:
+            profile["stop_distance_pct"] = adjusted_stop
+            if adjusted_position is not None:
+                profile["suggested_position_pct"] = round(adjusted_position, 1)
+
+    profile["downside_scale"] = {
+        "available": True,
+        "bucket": scale.get("bucket"),
+        "bucket_label": scale.get("bucket_label"),
+        "percentile": scale.get("percentile"),
+        "as_of": scale.get("as_of"),
+        "schema_version": scale.get("schema_version"),
+        "samples": scale.get("samples"),
+        "position_factor": position_factor,
+        "stop_factor": stop_factor,
+        "note": "下行波动分位，仅用于调整风险预算与止损距离，不构成方向判断",
+    }
+    profile["note"] = (
+        "建议仓位 = 名义敞口占权益比例（不是保证金占用）；"
+        "已按下行风险分位调整仓位与止损距离，不构成方向建议"
+    )
+    return profile

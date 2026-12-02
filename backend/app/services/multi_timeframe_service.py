@@ -17,7 +17,7 @@ from app.services.indicator_service import atr as calc_atr
 from app.services.market_regime import classify_from_signal
 from app.services.market_service import market_service
 from app.services.oke_client import OKEClient, normalize_bar
-from app.services.position_sizing import volatility_profile
+from app.services.position_sizing import apply_downside_scale, volatility_profile
 from app.services.signal_engine import signal_engine
 
 CANDLE_LIMIT = 300
@@ -123,6 +123,16 @@ class MultiTimeframeService:
         analysis = signal["analysis"]
         regime = classify_from_signal(signal, price)
         atr = signal.get("atr14")
+        # 风险口径跟随该周期：ATR 分位、波动档、止损距离与建议仓位各算一份
+        # 下行风险刻度按品种计算，四个周期共用同一分档；不可用时保持 ATR 口径
+        profile = volatility_profile(candles, atr, price)
+        try:
+            from app.services.downside_risk_service import downside_risk_service
+
+            profile = apply_downside_scale(profile, downside_risk_service.get_scale(symbol))
+        except Exception:  # noqa: BLE001 —— 风险刻度不可用不影响周期快照
+            pass
+
         return {
             "timeframe": timeframe,
             "bar": normalize_bar(timeframe),
@@ -138,8 +148,7 @@ class MultiTimeframeService:
                 if analysis.indicators else None
             ),
             "atr_pct": round(atr / price * 100, 3) if atr and price else None,
-            # 风险口径跟随该周期：ATR 分位、波动档、止损距离与建议仓位各算一份
-            "position": volatility_profile(candles, atr, price),
+            "position": profile,
             "stale": False,
         }
 

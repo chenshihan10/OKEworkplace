@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import time
 from collections import deque
@@ -17,7 +18,7 @@ from app.services.db_store import SignalDB
 from app.models import WatchItem
 from app.services.oke_client import OKEClient
 from app.services.signal_engine import signal_engine
-from app.services.position_sizing import volatility_profile
+from app.services.position_sizing import apply_downside_scale, volatility_profile
 from app.services.prediction_logger import prediction_logger
 from app.services.prediction_context import prediction_context_service
 
@@ -249,11 +250,20 @@ class MarketService:
 
         # 波动率与仓位建议：API 与预测快照共用同一份计算结果
         try:
-            signal["position"] = volatility_profile(
+            profile = volatility_profile(
                 candles, analysis.indicators.get("atr14"), ticker["price"],
             )
+            # 下行风险刻度：只调仓位与止损距离，不参与方向与评分；未就绪时保持 ATR 口径
+            if settings.risk_scale_enabled and profile.get("available"):
+                try:
+                    from app.services.downside_risk_service import downside_risk_service
+                    profile = apply_downside_scale(
+                        profile, downside_risk_service.get_scale(item.symbol),
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logging.getLogger(__name__).warning("risk scale skipped: %s", exc)
+            signal["position"] = profile
         except Exception as exc:  # noqa: BLE001
-            import logging
             logging.getLogger(__name__).warning("position profile skipped: %s", exc)
             signal["position"] = {"available": False, "reason": "计算失败"}
 
