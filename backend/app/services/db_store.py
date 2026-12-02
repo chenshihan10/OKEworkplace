@@ -24,11 +24,9 @@ class SignalDB:
 
     def __init__(self, db_dir: str = None):
         if db_dir is None:
-            if getattr(sys, 'frozen', False):
-                from app.core.paths import DATA_DIR
-                db_dir = str(DATA_DIR)
-            else:
-                db_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'data')
+            from app.core.paths import resolve_data_dir
+            # 开发态也尊重位置配置 / OKE_DATA_DIR，便于用源码实例验证迁移后的目录
+            db_dir = str(resolve_data_dir())
         os.makedirs(db_dir, exist_ok=True)
         self.db_path = os.path.join(db_dir, 'signals.db')
         # 每个币种最近一次“已落库”的判断指纹与快照时间（进程内，重启后首条会重写）

@@ -22,12 +22,10 @@ from app.services.position_sizing import apply_downside_scale, volatility_profil
 from app.services.prediction_logger import prediction_logger
 from app.services.prediction_context import prediction_context_service
 
-# 持久化文件路径
-if getattr(sys, 'frozen', False):
-    from app.core.paths import DATA_DIR
-    WATCHLIST_FILE = DATA_DIR / "watchlist.json"
-else:
-    WATCHLIST_FILE = Path(__file__).resolve().parent.parent.parent / "watchlist.json"
+# 持久化文件路径：开发态也跟随位置配置 / OKE_DATA_DIR
+from app.core.paths import resolve_data_dir
+
+WATCHLIST_FILE = resolve_data_dir() / "watchlist.json"
 
 
 def _load_watchlist() -> list[WatchItem]:

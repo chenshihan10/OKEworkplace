@@ -18,10 +18,9 @@ _DB_MIGRATIONS = (
 
 
 def _db_dir() -> str:
-    if getattr(sys, 'frozen', False):
-        from app.core.paths import DATA_DIR
-        return str(DATA_DIR)
-    return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'data')
+    from app.core.paths import resolve_data_dir
+    # 开发态也尊重位置配置 / OKE_DATA_DIR，避免源码实例写到 backend/data
+    return str(resolve_data_dir())
 
 
 def _calc_pnl(direction: str, entry_price: float, close_price: float, quantity: float) -> dict:
