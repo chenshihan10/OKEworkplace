@@ -1,9 +1,35 @@
 import { fmtNumber, labels, dirIcons, scoreColor } from '../utils/format.js';
 import { getAnalysis } from '../stores/analysisStore.js';
 
+// 折叠状态按币种持久：轮询重绘后仍保持展开，不会自动回缩
+const openCards = new Set();
+let toggleBound = false;
+const TYPING_TAGS = ['INPUT', 'SELECT', 'TEXTAREA'];
+
+function bindToggle(target) {
+  if (toggleBound) return;
+  toggleBound = true;
+  // toggle 事件不冒泡，只能在捕获阶段监听
+  target.addEventListener('toggle', (event) => {
+    const details = event.target;
+    if (!details || !details.classList || !details.classList.contains('card-more')) return;
+    const card = details.closest('[data-card-symbol]');
+    if (!card) return;
+    if (details.open) openCards.add(card.dataset.cardSymbol);
+    else openCards.delete(card.dataset.cardSymbol);
+  }, true);
+}
+
 export function renderMarketCards(items, prices, signals, mtfItems = []) {
   const target = document.querySelector("[data-market-grid]");
   if (!target) return;
+  bindToggle(target);
+
+  // 正在输入时整轮跳过：重建节点会丢焦点、丢已输入内容
+  const active = document.activeElement;
+  const activeInside = !!(active && target.contains(active));
+  if (activeInside && TYPING_TAGS.includes(active.tagName)) return;
+  const focusKey = activeInside ? active.getAttribute('data-focus-key') : null;
 
   const mtfMap = {};
   for (const mtf of mtfItems || []) mtfMap[mtf.symbol] = mtf;
@@ -59,7 +85,7 @@ export function renderMarketCards(items, prices, signals, mtfItems = []) {
       : "";
 
     return `
-      <article class="market-card">
+      <article class="market-card" data-card-symbol="${item.symbol}">
         <div class="market-top">
           <div>
             <span class="symbol">${item.symbol}</span>
@@ -80,7 +106,7 @@ export function renderMarketCards(items, prices, signals, mtfItems = []) {
           </div>
         </div>
 
-        <details class="card-more">
+        <details class="card-more"${openCards.has(item.symbol) ? " open" : ""}>
           <summary>更多指标与操作</summary>
           <div class="metric-grid">
             <div><label>${labels.bid}</label><strong>${fmtNumber(ticker.bid_px)}</strong></div>
@@ -96,7 +122,8 @@ export function renderMarketCards(items, prices, signals, mtfItems = []) {
           </div>
           <!-- v2.3：开单按钮 -->
           <div style="margin-top:10px;text-align:right;border-top:1px solid #1e293b;padding-top:8px;">
-            <button onclick="window.__openOrderModal('${item.symbol}', ${ticker.price || 0})"
+            <button data-focus-key="open-order-${item.symbol}"
+                    onclick="window.__openOrderModal('${item.symbol}', ${ticker.price || 0})"
                     style="padding:6px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:0.85rem;font-weight:600;">
               📝 开单
             </button>
@@ -105,4 +132,10 @@ export function renderMarketCards(items, prices, signals, mtfItems = []) {
       </article>
     `;
   }).join("");
+
+  // 重绘后恢复焦点（按钮等可聚焦元素），避免轮询把焦点抢走
+  if (focusKey) {
+    const restored = target.querySelector(`[data-focus-key="${focusKey}"]`);
+    if (restored && typeof restored.focus === 'function') restored.focus({ preventScroll: true });
+  }
 }
