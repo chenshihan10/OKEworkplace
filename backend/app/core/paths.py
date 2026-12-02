@@ -7,12 +7,13 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
 import sys
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -26,24 +27,90 @@ LEGACY_DIRS = ("backups", "logs")
 
 
 def user_root() -> Path:
-    """用户级根目录：%LOCALAPPDATA%\\OKEworkplace（凭证也在这里）。"""
+    """用户级根目录：%LOCALAPPDATA%\\OKEworkplace（默认凭证也在这里）。"""
     base = os.getenv("OKE_LOCALAPPDATA") or os.getenv("LOCALAPPDATA")
     if not base:
         base = str(Path.home() / "AppData" / "Local")
     return Path(base) / "OKEworkplace"
 
 
-def resolve_data_dir() -> Path:
-    """运行数据目录；打包态允许 OKE_DATA_DIR 覆盖（便于测试与高级部署）。"""
-    override = os.getenv("OKE_DATA_DIR")
-    if override:
-        return Path(override)
+def settings_file() -> Path:
+    """用户位置配置：记录自定义的数据 / 凭证 / 诊断包目录。"""
+    return user_root() / "settings.json"
+
+
+def read_settings() -> Dict[str, str]:
+    try:
+        data = json.loads(settings_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_setting(key: str, value: str) -> None:
+    """原子写入单个位置配置，避免半截 JSON。"""
+    current = read_settings()
+    current[key] = value
+    target = settings_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, target)
+
+
+def app_dir() -> Path:
+    """程序目录：打包态为 exe 所在目录，开发态为仓库根目录。"""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[2]
+
+
+def default_data_dir() -> Path:
     if getattr(sys, "frozen", False):
         return user_root() / "data"
     return Path(__file__).resolve().parents[2] / "data"
 
 
+def resolve_data_dir() -> Path:
+    """运行数据目录：环境变量 > 用户配置 > 默认。
+
+    配置在启动时读取一次；更改位置后需要重启才生效。
+    """
+    override = os.getenv("OKE_DATA_DIR")
+    if override:
+        return Path(override)
+    configured = read_settings().get("data_dir")
+    if configured:
+        return Path(configured)
+    return default_data_dir()
+
+
+def default_credentials_root() -> Path:
+    return user_root()
+
+
+def resolve_credentials_root() -> Path:
+    """凭证目录：默认 user_root，允许用户迁移到其他磁盘。"""
+    configured = read_settings().get("credentials_dir")
+    if configured:
+        return Path(configured)
+    return default_credentials_root()
+
+
 DATA_DIR = resolve_data_dir()
+CREDENTIALS_ROOT = resolve_credentials_root()
+
+
+def diagnostics_dir() -> Path:
+    """诊断包保存目录：默认在数据目录下，可单独指定。"""
+    configured = read_settings().get("diagnostics_dir")
+    if configured:
+        return Path(configured)
+    return DATA_DIR / "diagnostics"
+
+
+def default_diagnostics_dir() -> Path:
+    return DATA_DIR / "diagnostics"
 
 
 def migrate_legacy_data() -> Dict[str, List[str]]:

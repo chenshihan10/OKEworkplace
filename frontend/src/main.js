@@ -578,7 +578,10 @@ function initDiagnosticsExport() {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('诊断包已导出（已自动去除密钥）');
+      const savedPath = decodeURIComponent(res.headers.get('x-diagnostics-path') || '');
+      showToast(savedPath
+        ? `诊断包已保存到：${savedPath}`
+        : '诊断包已导出（已自动去除密钥）');
     } catch (error) {
       showToast(`诊断包导出失败：${error.message}`);
     } finally {
@@ -603,30 +606,53 @@ function initInfoPanels() {
     const node = document.querySelector(selector);
     if (node) node.textContent = text;
   };
-  // 家目录路径在界面里缩写，避免把本机用户名带进截图/演示
-  const prettyPath = (value) => String(value || '').replace(
-    /^[A-Za-z]:\\Users\\[^\\]+\\AppData\\Local/i, '%LOCALAPPDATA%',
-  );
+  const postJson = async (url, body) => {
+    const headers = { ...apiHeaders(), 'Content-Type': 'application/json' };
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    return data;
+  };
 
   const loadAbout = async () => {
     setText('[data-about-version]', '读取中…');
+    setText('[data-about-app-dir]', '读取中…');
     setText('[data-about-data-dir]', '读取中…');
     setText('[data-about-storage]', '读取中…');
+    setText('[data-about-diagnostics]', '读取中…');
     setText('[data-about-disclaimer-version]', '读取中…');
     setText('[data-about-disclaimer-state]', '读取中…');
     setText('[data-about-disclaimer-time]', '读取中…');
     try {
-      const [envRes, credRes] = await Promise.all([
+      const [envRes, credRes, locRes] = await Promise.all([
         fetch('/api/v3/diagnostics/environment', { headers: apiHeaders(), cache: 'no-store' }),
         fetch('/api/v3/credentials', { headers: apiHeaders(), cache: 'no-store' }),
+        fetch('/api/v3/settings/locations', { headers: apiHeaders(), cache: 'no-store' }),
       ]);
-      if (!envRes.ok || !credRes.ok) throw new Error('需要从桌面程序内打开');
+      if (!envRes.ok || !credRes.ok || !locRes.ok) throw new Error('需要从桌面程序内打开');
       const env = await envRes.json();
       const cred = await credRes.json();
+      const loc = await locRes.json();
       setText('[data-about-version]', env.app_version || '--');
-      setText('[data-about-app-dir]', '%LOCALAPPDATA%\\Programs\\OKEworkplace（以快捷方式属性为准）');
-      setText('[data-about-data-dir]', prettyPath(env.data_dir) || '--');
-      setText('[data-about-storage]', `${prettyPath(cred.storage_dir) || '--'}（Windows DPAPI）`);
+      setText('[data-about-app-dir]', env.app_dir || '--');
+      setText('[data-about-data-dir]', env.data_dir || loc.data_dir || '--');
+      setText('[data-about-storage]', cred.storage_dir || '--');
+      setText('[data-about-diagnostics]', loc.diagnostics_dir || '--');
+      const pending = [];
+      if (loc.data_pending_restart) pending.push('数据目录');
+      if (loc.credentials_pending_restart) pending.push('凭证目录');
+      const pendingEl = document.querySelector('[data-about-pending]');
+      if (pendingEl) {
+        pendingEl.hidden = pending.length === 0;
+        pendingEl.textContent = pending.length
+          ? `已选择新的${pending.join('、')}，重启程序后生效。`
+          : '';
+      }
       const disclaimer = cred.disclaimer || {};
       setText('[data-about-disclaimer-version]', disclaimer.version || '--');
       setText('[data-about-disclaimer-state]', disclaimer.accepted ? '已确认' : '未确认');
@@ -637,6 +663,7 @@ function initInfoPanels() {
       setText('[data-about-version]', '读取失败');
       setText('[data-about-data-dir]', error.message);
       setText('[data-about-storage]', '—');
+      setText('[data-about-diagnostics]', '—');
     }
   };
 
@@ -650,11 +677,53 @@ function initInfoPanels() {
       const cred = await res.json();
       setText('[data-settings-cred-state]', cred.has_active ? '已接入只读凭证' : '未接入（仅行情）');
       setText('[data-settings-cred-count]', `${(cred.profiles || []).length} 套`);
-      setText('[data-settings-cred-storage]', `${prettyPath(cred.storage_dir) || '--'}（Windows DPAPI）`);
+      setText('[data-settings-cred-storage]', cred.storage_dir || '--');
     } catch (error) {
       setText('[data-settings-cred-state]', '读取失败');
       setText('[data-settings-cred-count]', '—');
       setText('[data-settings-cred-storage]', error.message);
+    }
+  };
+
+  const LOCATION_LABELS = { data: '数据目录', credentials: '凭证存储', diagnostics: '诊断包位置' };
+
+  const changeLocation = async (btn) => {
+    const kind = btn.dataset.changeLocation;
+    const label = LOCATION_LABELS[kind] || '目录';
+    const original = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '选择中…';
+    try {
+      const picked = await postJson('/api/v3/settings/pick-directory', { title: `选择${label}` });
+      if (!picked.path) return;
+      const tip = kind === 'diagnostics'
+        ? `诊断包以后保存到：\n${picked.path}\n\n继续吗？`
+        : `将把${label}迁移到：\n${picked.path}\n\n迁移完成后会自动删除原位置的数据（不再保留副本）。继续吗？`;
+      if (!window.confirm(tip)) return;
+      btn.textContent = '迁移中…';
+      const result = await postJson('/api/v3/settings/migrate', { kind, target: picked.path });
+      const kept = result.source_removed === false;
+      showToast(kept
+        ? `${label}已切换到新位置；旧文件有 ${result.source_kept_files?.length || 0} 项未能删除，已保留`
+        : (result.need_restart
+          ? `${label}已切换并清理旧位置，请重启程序生效`
+          : `${label}已切换到新位置，旧文件已清理`));
+      loadAbout();
+    } catch (error) {
+      showToast(`${label}更改失败：${error.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = original;
+    }
+  };
+
+  const openDir = async (btn) => {
+    const pathText = btn.closest('td')?.querySelector('.path-text')?.textContent || '';
+    if (!pathText || pathText === '--') return;
+    try {
+      await postJson('/api/v3/settings/open-directory', { path: pathText });
+    } catch (error) {
+      showToast(`打开目录失败：${error.message}`);
     }
   };
 
@@ -686,6 +755,13 @@ function initInfoPanels() {
   settings.addEventListener('click', (event) => { if (event.target === settings) close(); });
   navItems.forEach((btn) => btn.addEventListener('click', () => show(btn.dataset.settingsTab)));
   settings.querySelector('[data-proxy-refresh]')?.addEventListener('click', loadProxy);
+  // 关于页：路径行里的「更改位置 / 打开目录」按钮
+  settings.querySelectorAll('[data-change-location]').forEach((btn) => {
+    btn.addEventListener('click', () => changeLocation(btn));
+  });
+  settings.querySelectorAll('[data-open-dir]').forEach((btn) => {
+    btn.addEventListener('click', () => openDir(btn));
+  });
   // 打开授权弹层时收起设置，避免两层叠加
   settings.querySelector('[data-credential-entry]')?.addEventListener('click', close);
   document.addEventListener('keydown', (event) => {

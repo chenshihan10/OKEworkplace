@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Optional
 
 from app.core.config import APP_VERSION
-from app.core.paths import DATA_DIR, user_root
+from app.core.paths import DATA_DIR, app_dir, diagnostics_dir, user_root
 from app.core.redact import redact_text
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,7 @@ def environment_snapshot() -> dict:
     return {
         "app_version": APP_VERSION,
         "frozen": bool(getattr(sys, "frozen", False)),
+        "app_dir": str(app_dir()),
         "python": sys.version.split()[0],
         "platform": platform.platform(),
         "machine": platform.machine(),
@@ -138,7 +139,7 @@ def _log_candidates() -> list[Path]:
 def export_diagnostics() -> Path:
     """把环境、配置摘要与最近日志打成 zip；日志再次过一遍脱敏。"""
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_dir = DATA_DIR / "diagnostics"
+    out_dir = diagnostics_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"oke_diagnostics_{stamp}.zip"
 

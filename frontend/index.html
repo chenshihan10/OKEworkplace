@@ -57,11 +57,13 @@
       border-radius: 6px;
       color: #e2e8f0;
       font-size: 0.85rem;
+      word-break: break-all;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
       opacity: 0;
       pointer-events: none;
       transition: transform 0.25s ease, opacity 0.25s ease;
-      z-index: 999;
+      /* 需要盖在设置小窗与授权弹层之上，否则小窗内导出的提示会被遮住 */
+      z-index: 1200;
     }
     .app-toast.show {
       opacity: 1;
@@ -353,6 +355,42 @@
 
     .info-table td {
       color: #e2e8f0;
+    }
+
+    /* 路径行：完整路径 + 紧跟其后的操作按钮 */
+    .path-cell {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .path-text {
+      flex: 1 1 auto;
+      min-width: 0;
+      word-break: break-all;
+    }
+
+    .path-btn {
+      flex: 0 0 auto;
+      padding: 2px 10px;
+      font-size: 0.72rem;
+      line-height: 1.6;
+      border-radius: 4px;
+      border: 1px solid #334155;
+      background: rgba(15, 23, 42, 0.7);
+      color: #cbd5e1;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .path-btn:hover {
+      border-color: #3b82f6;
+      color: #fff;
+    }
+
+    .path-btn:disabled {
+      opacity: 0.55;
+      cursor: default;
     }
 
     /* ===== 设置小窗：左侧竖向导航 + 右侧内容 ===== */
@@ -1469,11 +1507,38 @@
 
             <div class="cred-section-title">版本与位置</div>
             <table class="info-table">
-              <tr><th>程序版本</th><td data-about-version>--</td></tr>
-              <tr><th>程序目录</th><td data-about-app-dir>--</td></tr>
-              <tr><th>运行数据</th><td data-about-data-dir>--</td></tr>
-              <tr><th>凭证存储</th><td data-about-storage>--</td></tr>
+              <tr><th>程序版本</th><td><span data-about-version>--</span></td></tr>
+              <tr>
+                <th>程序目录</th>
+                <td class="path-cell">
+                  <span class="path-text" data-about-app-dir>--</span>
+                  <button type="button" class="path-btn" data-open-dir="app">打开目录</button>
+                </td>
+              </tr>
+              <tr>
+                <th>数据目录</th>
+                <td class="path-cell">
+                  <span class="path-text" data-about-data-dir>--</span>
+                  <button type="button" class="path-btn" data-change-location="data">更改位置</button>
+                </td>
+              </tr>
+              <tr>
+                <th>凭证存储</th>
+                <td class="path-cell">
+                  <span class="path-text" data-about-storage>--</span>
+                  <button type="button" class="path-btn" data-change-location="credentials">更改位置</button>
+                </td>
+              </tr>
+              <tr>
+                <th>诊断包位置</th>
+                <td class="path-cell">
+                  <span class="path-text" data-about-diagnostics>--</span>
+                  <button type="button" class="path-btn" data-change-location="diagnostics">选择位置</button>
+                </td>
+              </tr>
             </table>
+            <p class="info-text" data-about-pending hidden></p>
+            <p class="info-text">凭证使用 Windows DPAPI 加密，仅当前 Windows 用户可解密；更换存储位置后需重启程序生效。</p>
 
             <div class="cred-section-title">免责声明确认</div>
             <table class="info-table">

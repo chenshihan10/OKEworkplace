@@ -1,4 +1,6 @@
 """诊断接口：环境快照与脱敏诊断包导出（本机 token 保护）。"""
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
@@ -24,4 +26,6 @@ def diagnostics_export() -> FileResponse:
         str(path),
         filename=path.name,
         media_type="application/zip",
+        # 供界面显示完整保存位置（同源请求可直接读取该响应头）
+        headers={"X-Diagnostics-Path": quote(str(path))},
     )

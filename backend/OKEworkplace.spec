@@ -50,6 +50,13 @@ a = Analysis(
         'app.routes.risk',                 # 2.5.0
         'app.routes.mtf',                  # 2.5.0
         'app.routes.orderflow',            # 2.5.0
+        'app.routes.credentials',          # 2.5.2
+        'app.routes.diagnostics',          # 2.5.2
+        'app.routes.storage',              # 2.5.3
+        'app.core.paths', 'app.core.diagnostics', 'app.core.redact',  # 2.5.3
+        'app.services.credential_service',                 # 2.5.2
+        'app.services.okx_private_client',                 # 2.5.2
+        'app.services.storage_location_service',           # 2.5.3
         'app.services', 'app.services.market_service',
         'app.services.oke_client', 'app.services.signal_engine',
         'app.services.indicator_service', 'app.services.network_service',

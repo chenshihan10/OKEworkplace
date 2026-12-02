@@ -191,10 +191,9 @@ def classify_error(exc: Exception, exit_ip: str = "",
 
 class CredentialService:
     def __init__(self, root: Optional[str] = None) -> None:
-        base = root or os.getenv("OKE_LOCALAPPDATA") or os.getenv("LOCALAPPDATA")
-        if not base:
-            base = str(Path.home() / "AppData" / "Local")
-        self.root = Path(base) / "OKEworkplace"
+        from app.core.paths import resolve_credentials_root
+
+        self.root = Path(root) if root else resolve_credentials_root()
         self.cred_dir = self.root / "credentials"
         self.meta_path = self.root / "profiles.json"
         self.prefs_path = self.root / "prefs.json"
