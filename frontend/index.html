@@ -2434,6 +2434,44 @@
       text-transform: uppercase;
       color: var(--ide-dim);
       margin-bottom: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .worth-title {
+      color: var(--ide-text);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .worth-sub {
+      color: var(--ide-dim);
+      font-size: 9px;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
+    .signal-why {
+      margin-top: 6px;
+      padding: 4px 8px;
+      background: rgba(79, 142, 247, 0.08);
+      border-left: 2px solid var(--ide-accent);
+      font-size: 10px;
+      color: var(--ide-muted);
+    }
+
+    .signal-why span {
+      color: #93c5fd;
+      margin-right: 6px;
+    }
+
+    .ins-note {
+      font-size: 9px;
+      line-height: 1.5;
+      color: var(--ide-dim);
+      margin: 6px 0 2px;
     }
 
     .ins-section .ins-row:first-of-type {
@@ -2568,9 +2606,12 @@
         <main class="ide-content">
           <!-- 概览 -->
           <div id="tab-overview" class="tab-content active">
-            <!-- 简单视图：有方向的币直接放在概览顶部 -->
-            <section class="overview-signals simple-only">
-              <div class="overview-signals-head">现在有方向的 <span data-signal-count>0</span> 个币</div>
+            <!-- 简单视图：今日值得看（按多周期共振、风险、可信度排序，展示排序依据） -->
+            <section class="overview-signals simple-only" data-worth-watching>
+              <div class="overview-signals-head">
+                <span class="worth-title">今日值得看</span>
+                <span class="worth-sub"><span data-signal-count>0</span> 个币有方向 · 按多周期共振 → 风险 → 可信度排序，越靠前只表示依据更一致，不代表收益更高</span>
+              </div>
               <div class="signals-list" data-signals></div>
             </section>
             <div class="market-grid" data-market-grid></div>

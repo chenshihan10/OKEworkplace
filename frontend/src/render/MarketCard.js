@@ -1,5 +1,9 @@
-import { fmtNumber, labels, dirIcons, scoreColor, riskLabels, riskColors } from '../utils/format.js';
+import {
+  fmtNumber, labels, dirIcons, scoreColor, riskLabels, riskColors,
+  scoreTier, scoreTitle, confidenceTier, confidenceTitle, positionPlan,
+} from '../utils/format.js';
 import { getAnalysis } from '../stores/analysisStore.js';
+import { getRiskSettings } from '../stores/orderStore.js';
 
 // 折叠状态按币种持久：轮询重绘后仍保持展开，不会自动回缩
 const openCards = new Set();
@@ -64,9 +68,13 @@ function simpleCard(item, ticker, analysis) {
       </article>`;
   }
 
-  const positionLine = pos.available
-    ? `<span>最多用 <strong style="color:#e2e8f0;">≤ ${pos.suggested_position_pct ?? '-'}%</strong> 资金</span>`
-    : `<span>仓位建议暂不可用</span>`;
+  const plan = positionPlan(pos, getRiskSettings()?.equity);
+  let positionLine = '<span>仓位建议暂不可用</span>';
+  if (plan.available && plan.amount !== null) {
+    positionLine = `<span>最多用 <strong style="color:#e2e8f0;">约 ${fmtNumber(plan.amount, plan.amount >= 100 ? 0 : 2)} USDT</strong></span>`;
+  } else if (plan.available) {
+    positionLine = `<span>最多用 <strong style="color:#e2e8f0;">≤ ${plan.pct}%</strong> 资金<span class="simple-risk-reason"> · 权益未配置</span></span>`;
+  }
 
   return `
     <article class="market-card" data-card-symbol="${item.symbol}">
@@ -105,7 +113,7 @@ function proCard(item, ticker, analysis, signal, mtf) {
 
   // 市场状态 / 方向
   let stateText = "-";
-  let scoreText = "-/100";
+  let scoreText = "-";
   let dir = 'NEUTRAL';
 
   if (analysis.isSyncing) {
@@ -116,10 +124,11 @@ function proCard(item, ticker, analysis, signal, mtf) {
     const icon = dirIcons[dir] || "❓";
     const sc = scoreColor(analysis.score);
     stateText = `${icon} ${dirTextOf(dir)}`;
-    // 中性方向不显示 0% 可信度；level 恒为“参考”，不再展示
+    // 中性方向不显示 0% 可信度；只给档位，精确值放 title
     const confidence = dir !== "NEUTRAL" && analysis.confidence
-      ? ` 可信度 ${analysis.confidence}%` : "";
-    scoreText = `<span style="color:${sc};font-weight:bold;">${analysis.score || "-"}/100</span><span style="color:#94a3b8;font-size:0.75rem;margin-left:4px;">${confidence}</span>`;
+      ? `可信度 <span title="${confidenceTitle(analysis.confidence)}">${confidenceTier(analysis.confidence)}</span>`
+      : "";
+    scoreText = `<span style="color:${sc};font-weight:bold;" title="${scoreTitle(analysis.score)}">${scoreTier(analysis.score)}</span><span style="color:#94a3b8;font-size:0.75rem;margin-left:4px;">${confidence}</span>`;
   }
 
   // 多周期徽标（旁路展示，不参与评分；仅专业视图显示）
@@ -137,9 +146,14 @@ function proCard(item, ticker, analysis, signal, mtf) {
 
   // 波动率与仓位建议（v2.5.2：方向不再给交易门槛，重心转向风险度量）
   const pos = analysis.position || {};
-  const posLine = pos.available
-    ? `<div style="font-size:0.78rem;color:#cbd5e1;">仓位建议: <strong style="color:#e2e8f0;">≤ ${pos.suggested_position_pct ?? "-"}%</strong><span style="color:#94a3b8;"> · ${pos.vol_regime_label || "-"}（ATR ${pos.atr_pct}%）</span></div>`
-    : "";
+  const plan = positionPlan(pos, getRiskSettings()?.equity);
+  let posLine = "";
+  if (plan.available) {
+    const amount = plan.amount !== null
+      ? `最多约 ${fmtNumber(plan.amount, plan.amount >= 100 ? 0 : 2)} USDT`
+      : `≤ ${plan.pct}% 资金（权益未配置）`;
+    posLine = `<div style="font-size:0.78rem;color:#cbd5e1;">仓位建议: <strong style="color:#e2e8f0;">${amount}</strong><span style="color:#94a3b8;"> · ${pos.vol_regime_label || "-"}（ATR ${pos.atr_pct}%）</span></div>`;
+  }
 
   return `
     <article class="market-card" data-card-symbol="${item.symbol}">
@@ -161,7 +175,7 @@ function proCard(item, ticker, analysis, signal, mtf) {
         </div>
         <div class="market-meta">
           <div>方向: <strong>${stateText}</strong></div>
-          <div>评分: <strong>${scoreText}</strong></div>
+          <div>参考指数: <strong>${scoreText}</strong></div>
           ${posLine}
         </div>
       </div>

@@ -61,6 +61,48 @@ export function scoreColor(score) {
   return "#94a3b8";
 }
 
+// ============ 档位表述 ============
+// 综合参考指数和可信度都是过程指标：用档位代替 63/100、63% 这类伪精确数字，
+// 精确值只放在 title 里供需要时查看。
+export function scoreTier(score) {
+  const v = Number(score);
+  if (!Number.isFinite(v)) return "-";
+  if (v >= 70) return "偏高";
+  if (v >= 55) return "中性偏高";
+  if (v >= 45) return "中性";
+  if (v >= 30) return "中性偏低";
+  return "偏低";
+}
+
+export function scoreTitle(score) {
+  return `综合参考指数 ${score ?? "-"}/100：看五项指标是否同向，不代表涨跌概率`;
+}
+
+export function confidenceTier(confidence) {
+  const v = Number(confidence);
+  if (!Number.isFinite(v) || v <= 0) return "";
+  if (v >= 70) return "较高";
+  if (v >= 45) return "中等";
+  return "偏低";
+}
+
+export function confidenceTitle(confidence) {
+  return `可信度 ${confidence ?? "-"}%：看同向指标数、评分强度与波动大小，不代表涨跌概率`;
+}
+
+/** 仓位建议：名义敞口上限 = 账户权益 × 建议比例；权益未配置时只返回比例 */
+export function positionPlan(pos, equity) {
+  if (!pos || !pos.available || pos.suggested_position_pct === null || pos.suggested_position_pct === undefined) {
+    return { available: false };
+  }
+  const pct = Number(pos.suggested_position_pct);
+  const eq = Number(equity);
+  if (Number.isFinite(eq) && eq > 0) {
+    return { available: true, pct, equity: eq, amount: eq * pct / 100 };
+  }
+  return { available: true, pct, equity: null, amount: null };
+}
+
 // ============ 风险 ============
 export const riskColors = { LOW: "#10b981", MEDIUM: "#f59e0b", HIGH: "#ef4444" };
 export const riskLabels = { LOW: labels.riskLow, MEDIUM: labels.riskMedium, HIGH: labels.riskHigh };

@@ -1,6 +1,7 @@
 /** 多周期（MTF）矩阵渲染 */
-import { dirIcons, fmtNumber } from '../utils/format.js';
+import { dirIcons, fmtNumber, positionPlan } from '../utils/format.js';
 import { getMtfItems, getMtfTimeframes } from '../stores/mtfStore.js';
+import { getRiskSettings } from '../stores/orderStore.js';
 
 const RESONANCE = {
   STRONG_LONG: { text: '强共振看涨', color: '#16a34a' },
@@ -31,6 +32,10 @@ function stopLabel(row) {
 function cell(row) {
   const dir = row.direction || 'NEUTRAL';
   const color = dir === 'LONG' ? '#22c55e' : dir === 'SHORT' ? '#ef4444' : '#94a3b8';
+  const plan = positionPlan(row.position, getRiskSettings()?.equity);
+  const positionText = plan.amount !== null
+    ? `≤ ${fmtNumber(plan.amount, plan.amount >= 100 ? 0 : 2)} USDT`
+    : (plan.available ? `≤ ${plan.pct}%（权益未配置）` : '-');
   const staleBadge = row.stale
     ? `<span style="font-size:0.7rem;color:#f59e0b;border:1px solid #f59e0b;border-radius:3px;padding:0 4px;">stale</span>`
     : '';
@@ -49,9 +54,9 @@ function cell(row) {
         <span>均线: ${EMA_STACK[row.ema_stack] || row.ema_stack || '-'}</span>
         <span>RSI: ${row.rsi14 ?? '-'} · MACD: ${row.macd_histogram ?? '-'}</span>
         <span>ATR: ${row.atr_pct != null ? row.atr_pct + '%' : '-'}</span>
-        ${row.position && row.position.available
+        ${plan.available
           ? `<span style="color:#cbd5e1;">波动 ${row.position.vol_regime_label || '-'}（${row.position.atr_percentile ?? '-'} 分位）
-             · ${stopLabel(row)} · 仓位 ≤ ${row.position.suggested_position_pct}%</span>`
+             · ${stopLabel(row)} · 仓位 ${positionText}</span>`
           : ''}
       </div>
     </div>`;

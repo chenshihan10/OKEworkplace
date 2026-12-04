@@ -2,7 +2,11 @@ import { getAnalysis } from '../stores/analysisStore.js';
 import { getPrices } from '../stores/marketStore.js';
 import { switchTab } from './tabManager.js';
 import { addCoin, deleteCoin, fetchAvailableCoins } from '../api/analysis.js';
-import { fmtNumber, dirIcons, riskLabels, riskColors } from '../utils/format.js';
+import {
+  fmtNumber, dirIcons, riskLabels, riskColors,
+  scoreTier, scoreTitle, confidenceTier, confidenceTitle, positionPlan,
+} from '../utils/format.js';
+import { getRiskSettings } from '../stores/orderStore.js';
 
 // IDE 外壳：左侧导航、顶部标签条、右侧详情面板。
 // 只读取现有 store 的展示数据，不参与评分/风控/交易/回测计算。
@@ -258,8 +262,17 @@ function renderDetailHtml(symbol) {
   const regime = analysis.market_regime || {};
   const same = items.filter((item) => item.direction === dir && dir !== 'NEUTRAL').length;
   const confidence = dir !== 'NEUTRAL' && analysis.confidence
-    ? `<span class="ins-tag">可信度 ${analysis.confidence}%</span>`
+    ? `<span class="ins-tag" title="${confidenceTitle(analysis.confidence)}">可信度 ${confidenceTier(analysis.confidence)}</span>`
     : '';
+  const plan = positionPlan(pos, getRiskSettings()?.equity);
+  const amountText = plan.available && plan.amount !== null
+    ? `约 ${fmtNumber(plan.amount, plan.amount >= 100 ? 0 : 2)} USDT`
+    : (plan.available ? `≤ ${plan.pct}%` : '暂不可用');
+  const amountNote = !plan.available
+    ? ''
+    : (plan.amount !== null
+      ? `<div class="ins-note">按账户权益 ${fmtNumber(plan.equity, 0)} USDT × ${plan.pct}% 计算</div>`
+      : '<div class="ins-note">账户权益未配置，先显示比例；在「设置 → 风险设置」填写权益后可换算金额。</div>');
 
   return `
     <div class="ins-symbol">
@@ -275,11 +288,12 @@ function renderDetailHtml(symbol) {
 
     <div class="ins-tags">
       <span class="ins-tag ${dirClass(dir)}">${dirIcons[dir] || ''} ${dirText(dir)}</span>
-      <span class="ins-tag">评分 ${analysis.score}/100</span>
+      <span class="ins-tag" title="${scoreTitle(analysis.score)}">参考指数 ${scoreTier(analysis.score)}</span>
       <span class="ins-tag" style="color:${riskColor};border-color:${riskColor}55;">风险 ${riskText}</span>
       ${confidence}
       ${regime.label && regime.regime !== 'UNKNOWN' ? `<span class="ins-tag">${regime.label}</span>` : ''}
     </div>
+    <div class="ins-note">参考指数看五项指标是否同向；可信度看同向指标数、评分强度与波动。两者都不代表涨跌概率。</div>
 
     <div class="ins-section">
       <div class="ins-section-title">指标依据</div>
@@ -302,7 +316,8 @@ function renderDetailHtml(symbol) {
 
     <div class="ins-section">
       <div class="ins-section-title">仓位与风险</div>
-      <div class="ins-row"><span>最多用资金</span><strong>${pos.available ? `≤ ${pos.suggested_position_pct ?? '-'}%` : '暂不可用'}</strong></div>
+      <div class="ins-row"><span>最多用资金</span><strong>${amountText}</strong></div>
+      ${amountNote}
       <div class="ins-row"><span>波动档 · ATR</span><strong>${pos.available ? `${pos.vol_regime_label || '-'} · ${pos.atr_pct}%` : '—'}</strong></div>
       <div class="ins-row"><span>风险原因</span><strong>${(analysis.risk_factors && analysis.risk_factors[0]) || '暂无额外风险提示'}</strong></div>
     </div>
