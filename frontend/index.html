@@ -1435,123 +1435,1041 @@
       color: #f59e0b;
       margin-right: 6px;
     }
+
+    /* ==================================================================
+       IDE 风格外壳：左侧导航 / 中间工作区 / 右侧详情 / 顶部标签 / 底部状态栏
+       仅覆盖布局与视觉，不改任何渲染逻辑
+       ================================================================== */
+    :root {
+      --card-pad: 10px 12px;
+      --card-radius: 2px;
+      --card-title-size: 0.82rem;
+      --card-sub-size: 0.7rem;
+      --ide-bg: #0b0e14;
+      --ide-panel: #0e1218;
+      --ide-panel-2: #11151c;
+      --ide-panel-3: #161b22;
+      --ide-line: #1f2630;
+      --ide-line-soft: #1c2430;
+      --ide-text: #c9d1d9;
+      --ide-text-strong: #e6edf3;
+      --ide-muted: #8b949e;
+      --ide-dim: #6e7681;
+      --ide-accent: #4f8ef7;
+      --ide-green: #3fb950;
+      --ide-red: #f85149;
+      --ide-amber: #d29922;
+      --ide-mono: Consolas, "Cascadia Mono", "SF Mono", monospace;
+    }
+
+    body {
+      background: var(--ide-bg);
+      color: var(--ide-text);
+      font-size: 13px;
+      overflow: hidden;
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+      border-radius: 2px !important;
+      font-family: inherit;
+    }
+
+    .ide-shell {
+      height: 100vh;
+      display: grid;
+      grid-template-rows: 36px minmax(0, 1fr) 22px;
+      overflow: hidden;
+    }
+
+    /* ---------- 顶部标题栏 ---------- */
+    header.ide-titlebar {
+      position: static;
+      z-index: auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 10px;
+      background: var(--ide-panel);
+      border-bottom: 1px solid var(--ide-line);
+      min-width: 0;
+    }
+
+    .ide-title-left,
+    .ide-title-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .ide-icon-btn {
+      width: 24px;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--ide-muted);
+      cursor: pointer;
+      font-size: 13px;
+      line-height: 1;
+      padding: 0;
+    }
+
+    .ide-icon-btn:hover {
+      background: #1b222c;
+      color: var(--ide-text-strong);
+    }
+
+    .ide-brand {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--ide-accent);
+      padding: 1px 5px;
+      border: 1px solid rgba(79, 142, 247, 0.4);
+    }
+
+    .ide-title {
+      font-size: 12px;
+      color: var(--ide-text);
+      white-space: nowrap;
+    }
+
+    .ide-titlebar .app-version {
+      font-size: 10px;
+      color: var(--ide-dim);
+      font-family: var(--ide-mono);
+    }
+
+    .ide-titlebar .mode-switch {
+      height: 22px;
+      border-radius: 2px;
+      border-color: var(--ide-line);
+    }
+
+    .ide-titlebar .mode-switch button {
+      padding: 0 10px;
+      font-size: 11px;
+      color: var(--ide-muted);
+    }
+
+    .ide-titlebar .mode-switch button.active {
+      background: #1f6feb;
+      color: #fff;
+    }
+
+    .ide-titlebar .settings-entry {
+      padding: 0 9px;
+      height: 22px;
+      font-size: 11px;
+      border-radius: 2px;
+      border-color: var(--ide-line);
+      background: transparent;
+      color: var(--ide-muted);
+    }
+
+    .ide-titlebar .settings-entry:hover {
+      border-color: var(--ide-accent);
+      color: var(--ide-text-strong);
+    }
+
+    .header-alerts {
+      gap: 4px;
+    }
+
+    .header-alert {
+      border-radius: 2px;
+      font-size: 10px;
+      padding: 1px 6px;
+    }
+
+    /* ---------- 主体三栏 ---------- */
+    .ide-body {
+      display: grid;
+      grid-template-columns: 196px minmax(0, 1fr) 320px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* ---------- 左侧主导航 ---------- */
+    .ide-nav {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--ide-panel);
+      border-right: 1px solid var(--ide-line);
+      overflow: hidden;
+    }
+
+    .ide-nav-head {
+      height: 30px;
+      flex: 0 0 30px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      border-bottom: 1px solid var(--ide-line-soft);
+    }
+
+    .ide-nav-title {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ide-dim);
+    }
+
+    .ide-mode-chip {
+      font-size: 10px;
+      color: var(--ide-accent);
+      border: 1px solid rgba(79, 142, 247, 0.35);
+      padding: 0 5px;
+      line-height: 16px;
+    }
+
+    .ide-nav .tabs {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      margin: 0;
+      padding: 6px;
+      border: none;
+      position: static;
+      background: transparent;
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+
+    .ide-nav .tab {
+      width: 100%;
+      text-align: left;
+      padding: 7px 10px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-left: 2px solid transparent;
+      color: var(--ide-muted);
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.4;
+      bottom: 0;
+      transition: background 0.12s, color 0.12s;
+    }
+
+    .ide-nav .tab:hover {
+      background: #161b22;
+      color: var(--ide-text-strong);
+    }
+
+    .ide-nav .tab.active {
+      background: var(--ide-panel-3);
+      color: var(--ide-text-strong);
+      border-left-color: var(--ide-accent);
+      border-bottom-color: transparent;
+    }
+
+    .ide-nav-foot {
+      flex: 0 0 auto;
+      padding: 6px;
+      border-top: 1px solid var(--ide-line-soft);
+    }
+
+    .ide-nav-action {
+      width: 100%;
+      padding: 6px 8px;
+      background: transparent;
+      border: 1px solid var(--ide-line);
+      color: var(--ide-muted);
+      font-size: 11px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .ide-nav-action:hover {
+      border-color: var(--ide-accent);
+      color: var(--ide-text-strong);
+    }
+
+    /* 导航收起 */
+    body[data-nav="collapsed"] .ide-body {
+      grid-template-columns: 48px minmax(0, 1fr) 320px;
+    }
+
+    body[data-nav="collapsed"] .ide-nav-head {
+      justify-content: center;
+      padding: 0;
+    }
+
+    body[data-nav="collapsed"] .ide-nav-title,
+    body[data-nav="collapsed"] .ide-mode-chip,
+    body[data-nav="collapsed"] .ide-nav-action {
+      display: none;
+    }
+
+    body[data-nav="collapsed"] .ide-nav .tabs {
+      padding: 6px 4px;
+    }
+
+    body[data-nav="collapsed"] .ide-nav .tab {
+      font-size: 0;
+      text-align: center;
+      padding: 8px 0;
+    }
+
+    body[data-nav="collapsed"] .ide-nav .tab::before {
+      content: attr(data-short);
+      font-size: 12px;
+    }
+
+    /* ---------- 中间工作区 ---------- */
+    .ide-workbench {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--ide-bg);
+    }
+
+    .ide-tabbar {
+      flex: 0 0 32px;
+      height: 32px;
+      display: flex;
+      align-items: stretch;
+      background: var(--ide-panel);
+      border-bottom: 1px solid var(--ide-line);
+      overflow: hidden;
+    }
+
+    .ide-tabbar-tabs {
+      flex: 1;
+      display: flex;
+      align-items: stretch;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .ide-tabbar-tabs::-webkit-scrollbar {
+      display: none;
+    }
+
+    .ide-tab-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 12px;
+      background: var(--ide-panel);
+      border: none;
+      border-right: 1px solid var(--ide-line);
+      border-top: 1px solid transparent;
+      color: var(--ide-muted);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .ide-tab-chip:hover {
+      color: var(--ide-text-strong);
+      background: #161b22;
+    }
+
+    .ide-tab-chip.active {
+      background: var(--ide-bg);
+      color: var(--ide-text-strong);
+      border-top-color: var(--ide-accent);
+    }
+
+    .ide-tab-chip .chip-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ide-dim);
+    }
+
+    .ide-tab-chip.active .chip-dot {
+      background: var(--ide-accent);
+    }
+
+    .ide-tabbar-right {
+      display: flex;
+      align-items: center;
+      padding: 0 10px;
+      border-left: 1px solid var(--ide-line);
+      color: var(--ide-dim);
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+    }
+
+    main.ide-content {
+      flex: 1;
+      min-height: 0;
+      max-width: none;
+      margin: 0;
+      padding: 12px 14px 28px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+
+    /* ---------- 右侧详情面板 ---------- */
+    .ide-inspector {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--ide-panel);
+      border-left: 1px solid var(--ide-line);
+      overflow: hidden;
+    }
+
+    .ide-inspector-head {
+      flex: 0 0 30px;
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px 0 10px;
+      border-bottom: 1px solid var(--ide-line-soft);
+    }
+
+    .ide-panel-title {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ide-dim);
+    }
+
+    .ide-inspector-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 12px 20px;
+      scrollbar-width: thin;
+    }
+
+    body[data-inspector="hidden"] .ide-body {
+      grid-template-columns: 196px minmax(0, 1fr) 0;
+    }
+
+    body[data-inspector="hidden"] .ide-inspector {
+      display: none;
+    }
+
+    body[data-nav="collapsed"][data-inspector="hidden"] .ide-body {
+      grid-template-columns: 48px minmax(0, 1fr) 0;
+    }
+
+    /* ---------- 底部状态栏 ---------- */
+    .ide-statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      height: 22px;
+      padding: 0 8px;
+      background: var(--ide-panel);
+      border-top: 1px solid var(--ide-line);
+      color: var(--ide-dim);
+      font-size: 10px;
+      overflow: hidden;
+    }
+
+    .status-left,
+    .status-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      white-space: nowrap;
+    }
+
+    .ide-statusbar .network-status {
+      font-size: 10px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--ide-muted);
+      gap: 4px;
+    }
+
+    .ide-statusbar .network-status.real,
+    .ide-statusbar .network-status.fallback {
+      border: none;
+      background: transparent;
+    }
+
+    .ide-statusbar .proxy-exit {
+      font-size: 10px;
+      max-width: 360px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ide-dim);
+    }
+
+    .ide-statusbar .updated-time,
+    .ide-statusbar .uptime {
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--ide-dim);
+      font-size: 10px;
+      font-family: var(--ide-mono);
+    }
+
+    .ide-statusbar .status-mode {
+      color: var(--ide-accent);
+    }
+
+    .app-toast {
+      top: 42px;
+      border-radius: 2px;
+    }
+
+    /* ---------- 右侧详情内容 ---------- */
+    .ins-empty {
+      color: var(--ide-dim);
+      font-size: 12px;
+      line-height: 1.8;
+      padding: 8px 2px;
+    }
+
+    .ins-symbol {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .ins-symbol-name {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ide-text-strong);
+      letter-spacing: 0.02em;
+    }
+
+    .ins-symbol-sub {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--ide-dim);
+    }
+
+    .ins-symbol-price {
+      text-align: right;
+      font-family: var(--ide-mono);
+      font-size: 18px;
+      color: var(--ide-text-strong);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ins-change.up {
+      color: var(--ide-green);
+    }
+
+    .ins-change.down {
+      color: var(--ide-red);
+    }
+
+    .ins-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 8px;
+    }
+
+    .ins-tag {
+      font-size: 10px;
+      line-height: 16px;
+      padding: 0 6px;
+      border: 1px solid var(--ide-line);
+      color: var(--ide-muted);
+      background: #0f141b;
+    }
+
+    .ins-tag.dir-long {
+      color: var(--ide-green);
+      border-color: rgba(63, 185, 80, 0.4);
+    }
+
+    .ins-tag.dir-short {
+      color: var(--ide-red);
+      border-color: rgba(248, 81, 73, 0.4);
+    }
+
+    .ins-tag.dir-neutral {
+      color: var(--ide-muted);
+    }
+
+    .ins-section {
+      margin-top: 12px;
+      padding-top: 8px;
+      border-top: 1px solid var(--ide-line-soft);
+    }
+
+    .ins-section-title {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ide-dim);
+      margin-bottom: 6px;
+    }
+
+    .ins-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      padding: 3px 0;
+      font-size: 12px;
+      color: var(--ide-muted);
+    }
+
+    .ins-row strong {
+      color: var(--ide-text);
+      font-weight: 500;
+      font-family: var(--ide-mono);
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+
+    .ins-ind {
+      padding: 5px 0;
+      border-bottom: 1px dashed var(--ide-line-soft);
+    }
+
+    .ins-ind:last-child {
+      border-bottom: none;
+    }
+
+    .ins-ind-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--ide-text);
+    }
+
+    .ins-ind-head .ins-ind-name {
+      font-weight: 500;
+    }
+
+    .ins-ind-head .ins-ind-dir {
+      font-size: 10px;
+      padding: 0 5px;
+      line-height: 15px;
+      border: 1px solid var(--ide-line);
+    }
+
+    .ins-ind-head .ins-ind-dir.dir-long {
+      color: var(--ide-green);
+      border-color: rgba(63, 185, 80, 0.4);
+    }
+
+    .ins-ind-head .ins-ind-dir.dir-short {
+      color: var(--ide-red);
+      border-color: rgba(248, 81, 73, 0.4);
+    }
+
+    .ins-ind-desc {
+      margin-top: 2px;
+      font-size: 11px;
+      line-height: 1.55;
+      color: var(--ide-dim);
+    }
+
+    .ins-bar {
+      height: 3px;
+      margin-top: 4px;
+      background: var(--ide-line-soft);
+    }
+
+    .ins-bar span {
+      display: block;
+      height: 100%;
+      background: var(--ide-accent);
+    }
+
+    .ins-reasons {
+      font-size: 12px;
+      line-height: 1.7;
+      color: var(--ide-muted);
+    }
+
+    .ins-action {
+      width: 100%;
+      margin-top: 12px;
+      padding: 7px 8px;
+      background: #1f6feb;
+      border: none;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .ins-action:hover {
+      background: #2a7cf0;
+    }
+
+    /* ---------- 自绘标题栏与窗口控制（桥接层可用时显示） ---------- */
+    header.ide-titlebar {
+      -webkit-app-region: drag;
+    }
+
+    .ide-titlebar button,
+    .ide-titlebar .mode-switch,
+    .ide-titlebar .settings-entry,
+    .ide-window-controls {
+      -webkit-app-region: no-drag;
+    }
+
+    .ide-window-controls {
+      display: flex;
+      align-items: center;
+      height: 36px;
+      margin-left: 2px;
+    }
+
+    .ide-window-controls[hidden] {
+      display: none;
+    }
+
+    .ide-window-controls button {
+      width: 30px;
+      height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: none;
+      color: var(--ide-muted);
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .ide-window-controls button:hover {
+      background: #1b222c;
+      color: var(--ide-text-strong);
+    }
+
+    .ide-window-controls button.window-close:hover {
+      background: #c42b1c;
+      color: #fff;
+    }
+
+    .ide-title-right {
+      -webkit-app-region: no-drag;
+    }
+
+    .ide-titlebar {
+      user-select: none;
+    }
+
+    /* ---------- 组件紧凑化覆盖 ---------- */
+    .market-grid {
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .market-card {
+      background: var(--ide-panel-2);
+      border: 1px solid #222a35;
+      border-radius: 2px;
+      padding: 10px 12px;
+      transition: border-color 0.12s, background 0.12s;
+      cursor: pointer;
+    }
+
+    .market-card:hover {
+      border-color: #3b4a5f;
+      box-shadow: none;
+      transform: none;
+    }
+
+    .market-card.selected {
+      border-color: var(--ide-accent);
+      background: #121a26;
+    }
+
+    .market-top {
+      margin-bottom: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--ide-line-soft);
+    }
+
+    .market-card .symbol {
+      font-size: 13px;
+      letter-spacing: 0.02em;
+    }
+
+    .market-card .price {
+      font-size: 1.35rem;
+      font-family: var(--ide-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .market-card .alias {
+      font-size: 10px;
+      color: var(--ide-dim);
+    }
+
+    .simple-hint {
+      margin-top: 8px;
+      font-size: 10px;
+      color: var(--ide-dim);
+      text-align: right;
+    }
+
+    .card-more > summary {
+      font-size: 10px;
+      color: var(--ide-dim);
+    }
+
+    .card-more > summary:hover {
+      color: var(--ide-muted);
+    }
+
+    .signal-item {
+      background: var(--ide-panel-2);
+      border: 1px solid #222a35;
+      border-left: 2px solid #484f58;
+      border-radius: 2px;
+      margin-bottom: 8px;
+    }
+
+    .signal-item.long {
+      border-left-color: var(--ide-green);
+    }
+
+    .signal-item.short {
+      border-left-color: var(--ide-red);
+    }
+
+    .signal-item.neutral {
+      border-left-color: #484f58;
+    }
+
+    .signal-item .signal-header,
+    .signal-item .signal-reason,
+    .signal-item .signal-desc {
+      font-size: 12px;
+    }
+
+    .overview-signals {
+      margin-bottom: 12px;
+    }
+
+    .overview-signals-head {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ide-dim);
+      margin-bottom: 6px;
+    }
+
+    .ins-section .ins-row:first-of-type {
+      padding-top: 0;
+    }
+
+    /* 设置 / 授权 / 订单弹窗统一直角与紧凑边框 */
+    .cred-panel,
+    .settings-panel,
+    #order-modal > div {
+      border-radius: 2px !important;
+      background: var(--ide-panel-2) !important;
+      border-color: var(--ide-line) !important;
+    }
+
+    .cred-panel h3,
+    .settings-head h3 {
+      font-size: 13px !important;
+    }
+
+    .settings-head,
+    .settings-body {
+      border-color: var(--ide-line-soft) !important;
+    }
+
+    @media (max-width: 900px) {
+      .ide-body {
+        grid-template-columns: 196px minmax(0, 1fr);
+      }
+
+      .ide-inspector {
+        display: none;
+      }
+    }
   </style>
 </head>
 <body>
   <!-- 顶部轻提示（代理/行情不可用，自动消失） -->
   <div id="app-toast" class="app-toast" role="status" aria-live="polite"></div>
 
-  <!-- 头部 -->
-  <header>
-    <div class="header-left">
-      <div class="header-title">⚡ 量化分析终端</div>
-      <div class="network-status" data-network-status title="">🟡 检查连接...</div>
-      <span class="app-version" data-app-version title="当前运行版本">v--</span>
-    </div>
-    <div class="header-right">
-      <div class="header-alerts" data-header-alerts></div>
-      <div class="mode-switch" title="切换界面复杂度，选择会被记住">
-        <button type="button" data-mode-btn="simple" class="active">简单</button>
-        <button type="button" data-mode-btn="pro">专业</button>
+  <!-- ===== IDE 风格外壳 ===== -->
+  <div class="ide-shell">
+    <!-- 顶部标题栏 -->
+    <header class="ide-titlebar">
+      <div class="ide-title-left">
+        <button type="button" class="ide-icon-btn" data-nav-toggle title="收起 / 展开左侧导航">≡</button>
+        <span class="ide-brand">OKE</span>
+        <span class="ide-title">量化分析终端</span>
+        <span class="app-version" data-app-version title="当前运行版本">v--</span>
       </div>
-      <div class="header-meta">
-        <div class="updated-time">更新于: <span data-updated-at>--</span></div>
-        <div class="uptime">运行: <span data-uptime>--</span></div>
-      </div>
-      <button type="button" class="settings-entry" data-settings-entry
-              title="设置：口径、关于、授权管理、诊断、出口代理">⚙ 设置</button>
-    </div>
-  </header>
-
-  <!-- 主要内容 -->
-  <main>
-    <!-- 标签页导航 -->
-    <div class="tabs">
-      <button class="tab active" data-tab="overview">概览</button>
-      <button class="tab" data-tab="signals">交易信号</button>
-      <button class="tab" data-tab="mtf">多周期</button>
-      <button class="tab" data-tab="flow">订单流</button>
-      <button class="tab" data-tab="orderflow">订单</button>
-      <button class="tab" data-tab="account" id="tab-btn-account" style="display:none;">实盘</button>
-      <button class="tab" data-tab="performance">绩效</button>
-      <button class="tab" data-tab="research">研究</button>
-      <button class="tab" data-tab="watchlist">币种列表</button>
-    </div>
-
-    <!-- 概览 -->
-    <div id="tab-overview" class="tab-content active">
-      <!-- 简单视图：有方向的币直接放在概览顶部 -->
-      <section class="overview-signals simple-only">
-        <div class="overview-signals-head">现在有方向的 <span data-signal-count>0</span> 个币</div>
-        <div class="signals-list" data-signals></div>
-      </section>
-      <div class="market-grid" data-market-grid></div>
-    </div>
-
-    <!-- 交易信号 -->
-    <div id="tab-signals" class="tab-content">
-      <div style="margin-bottom: 1rem; color: #94a3b8; font-size: 0.9rem;">
-        现在有方向的 <span data-signal-count>0</span> 个币
-      </div>
-      <div class="signals-list" data-signals></div>
-    </div>
-
-    <!-- 多周期 -->
-    <div id="tab-mtf" class="tab-content">
-      <div class="mtf-grid" data-mtf-grid></div>
-    </div>
-
-    <!-- 订单流 -->
-    <div id="tab-flow" class="tab-content">
-      <div class="flow-grid" data-flow-grid></div>
-    </div>
-
-    <!-- 订单 -->
-    <div id="tab-orderflow" class="tab-content">
-      <div class="orders-grid" data-orders-grid></div>
-    </div>
-
-    <!-- 实盘（只读） -->
-    <div id="tab-account" class="tab-content">
-      <div data-account></div>
-    </div>
-
-    <!-- 预测绩效 -->
-    <div id="tab-performance" class="tab-content">
-      <div data-performance></div>
-    </div>
-
-    <!-- 研究：绩效质量、成本门槛、品种分类、影子评分与运行监控（只读） -->
-    <div id="tab-research" class="tab-content">
-      <div data-research-panel style="color:#94a3b8;">加载中…</div>
-    </div>
-
-    <!-- 币种列表 -->
-    <div id="tab-watchlist" class="tab-content">
-      <div style="margin-bottom: 1rem; color: #94a3b8; font-size: 0.9rem;">
-        已添加 <span data-watch-count>0</span> 个币种
-      </div>
-
-      <!-- 添加币种表单（可搜索下拉） -->
-      <div class="add-coin-bar">
-        <div class="coin-search-wrapper">
-          <input type="text" id="new-coin-search" placeholder="搜索币种..." autocomplete="off" oninput="filterAvailableCoins(this.value)" onfocus="loadAvailableCoins()">
-          <div id="coin-dropdown" class="coin-dropdown"></div>
+      <div class="ide-title-right">
+        <div class="header-alerts" data-header-alerts></div>
+        <div class="mode-switch" title="切换界面复杂度，选择会被记住">
+          <button type="button" data-mode-btn="simple" class="active">简单</button>
+          <button type="button" data-mode-btn="pro">专业</button>
         </div>
-        <button onclick="addCoinFromSearch()" style="padding:6px 16px; background:#2563eb; color:#fff; border:none; border-radius:4px; cursor:pointer;">添加</button>
+        <button type="button" class="settings-entry" data-settings-entry
+                title="设置：口径、关于、授权管理、诊断、出口代理">⚙ 设置</button>
+        <div class="ide-window-controls" data-window-controls hidden>
+          <button type="button" data-window-action="minimize" title="最小化">–</button>
+          <button type="button" data-window-action="maximize" title="最大化 / 还原">□</button>
+          <button type="button" class="window-close" data-window-action="close" title="关闭">×</button>
+        </div>
       </div>
+    </header>
 
-      <table class="watchlist-table">
-        <thead>
-          <tr>
-            <th>币种</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody data-watchlist></tbody>
-      </table>
+    <div class="ide-body">
+      <!-- 左侧主导航 -->
+      <aside class="ide-nav" data-ide-nav>
+        <div class="ide-nav-head">
+          <span class="ide-nav-title">导航</span>
+          <span class="ide-mode-chip" data-ide-mode-label>简单</span>
+        </div>
+
+        <div class="tabs" data-ide-tabs>
+          <button class="tab active" data-tab="overview" data-short="概">概览</button>
+          <button class="tab" data-tab="signals" data-short="信">交易信号</button>
+          <button class="tab" data-tab="mtf" data-short="周">多周期</button>
+          <button class="tab" data-tab="flow" data-short="流">订单流</button>
+          <button class="tab" data-tab="orderflow" data-short="单">订单</button>
+          <button class="tab" data-tab="account" id="tab-btn-account" data-short="实" style="display:none;">实盘</button>
+          <button class="tab" data-tab="performance" data-short="复">绩效</button>
+          <button class="tab" data-tab="research" data-short="研">研究</button>
+          <button class="tab" data-tab="watchlist" data-short="币">币种列表</button>
+        </div>
+
+        <div class="ide-nav-foot">
+          <button type="button" class="ide-nav-action" data-inspector-toggle>详情面板</button>
+        </div>
+      </aside>
+
+      <!-- 中间工作区 -->
+      <section class="ide-workbench">
+        <div class="ide-tabbar">
+          <div class="ide-tabbar-tabs" data-ide-tabbar></div>
+          <div class="ide-tabbar-right" data-ide-mode-label>简单</div>
+        </div>
+
+        <main class="ide-content">
+          <!-- 概览 -->
+          <div id="tab-overview" class="tab-content active">
+            <!-- 简单视图：有方向的币直接放在概览顶部 -->
+            <section class="overview-signals simple-only">
+              <div class="overview-signals-head">现在有方向的 <span data-signal-count>0</span> 个币</div>
+              <div class="signals-list" data-signals></div>
+            </section>
+            <div class="market-grid" data-market-grid></div>
+          </div>
+
+          <!-- 交易信号 -->
+          <div id="tab-signals" class="tab-content">
+            <div style="margin-bottom: 1rem; color: #94a3b8; font-size: 0.9rem;">
+              现在有方向的 <span data-signal-count>0</span> 个币
+            </div>
+            <div class="signals-list" data-signals></div>
+          </div>
+
+          <!-- 多周期 -->
+          <div id="tab-mtf" class="tab-content">
+            <div class="mtf-grid" data-mtf-grid></div>
+          </div>
+
+          <!-- 订单流 -->
+          <div id="tab-flow" class="tab-content">
+            <div class="flow-grid" data-flow-grid></div>
+          </div>
+
+          <!-- 订单 -->
+          <div id="tab-orderflow" class="tab-content">
+            <div class="orders-grid" data-orders-grid></div>
+          </div>
+
+          <!-- 实盘（只读） -->
+          <div id="tab-account" class="tab-content">
+            <div data-account></div>
+          </div>
+
+          <!-- 预测绩效 -->
+          <div id="tab-performance" class="tab-content">
+            <div data-performance></div>
+          </div>
+
+          <!-- 研究：绩效质量、成本门槛、品种分类、影子评分与运行监控（只读） -->
+          <div id="tab-research" class="tab-content">
+            <div data-research-panel style="color:#94a3b8;">加载中…</div>
+          </div>
+
+          <!-- 币种列表 -->
+          <div id="tab-watchlist" class="tab-content">
+            <div style="margin-bottom: 1rem; color: #94a3b8; font-size: 0.9rem;">
+              已添加 <span data-watch-count>0</span> 个币种
+            </div>
+
+            <!-- 添加币种表单（可搜索下拉） -->
+            <div class="add-coin-bar">
+              <div class="coin-search-wrapper">
+                <input type="text" id="new-coin-search" placeholder="搜索币种..." autocomplete="off" oninput="filterAvailableCoins(this.value)" onfocus="loadAvailableCoins()">
+                <div id="coin-dropdown" class="coin-dropdown"></div>
+              </div>
+              <button onclick="addCoinFromSearch()" style="padding:6px 16px; background:#2563eb; color:#fff; border:none; border-radius:4px; cursor:pointer;">添加</button>
+            </div>
+
+            <table class="watchlist-table">
+              <thead>
+                <tr>
+                  <th>币种</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody data-watchlist></tbody>
+            </table>
+          </div>
+        </main>
+      </section>
+
+      <!-- 右侧详情 / 上下文面板 -->
+      <aside class="ide-inspector" data-ide-inspector>
+        <div class="ide-inspector-head">
+          <span class="ide-panel-title">币种详情</span>
+          <button type="button" class="ide-icon-btn" data-inspector-close title="收起详情面板">›</button>
+        </div>
+        <div class="ide-inspector-body" data-inspector-body></div>
+      </aside>
     </div>
-  </main>
+
+    <!-- 底部状态栏 -->
+    <footer class="ide-statusbar">
+      <div class="status-left">
+        <span class="network-status" data-network-status title="">🟡 检查连接...</span>
+        <span class="proxy-exit" data-proxy-exit>直连（未检测到代理）</span>
+      </div>
+      <div class="status-right">
+        <span class="updated-time">更新于 <span data-updated-at>--</span></span>
+        <span class="uptime">运行 <span data-uptime>--</span></span>
+        <span class="status-mode" data-status-mode>简单</span>
+      </div>
+    </footer>
+  </div>
 
   <!-- API 授权：首次「连接交易所」与后续「授权管理」共用同一个弹层 -->
   <div id="cred-overlay" class="cred-overlay" hidden>

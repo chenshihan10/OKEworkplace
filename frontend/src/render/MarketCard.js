@@ -37,15 +37,7 @@ function changeHtml(ticker) {
   return `<span class="change-pill ${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '+' : ''}${v.toFixed(2)}%</span>`;
 }
 
-/** 二级信息：综合参考指数 + 同向指标数（5 项指标里 N 项同向） */
-function scoreSummary(analysis, dir) {
-  const items = (analysis.decision_trace && analysis.decision_trace.items) || [];
-  const score = analysis.score != null ? `${analysis.score}/100` : '—';
-  if (!items.length || dir === 'NEUTRAL') return `综合参考指数 ${score}`;
-  const same = items.filter((item) => item.direction === dir).length;
-  return `综合参考指数 ${score} · ${items.length} 项指标里 ${same} 项同向`;
-}
-
+/** 简单视图卡片：只保留一级信息，指标详情交给右侧面板 */
 function simpleCard(item, ticker, analysis) {
   const dir = analysis.direction || 'NEUTRAL';
   const pos = analysis.position || {};
@@ -99,22 +91,7 @@ function simpleCard(item, ticker, analysis) {
         <span>风险 <strong style="color:${riskColor};">${riskText}</strong><span class="simple-risk-reason"> · ${riskReason}</span></span>
       </div>
 
-      <details class="card-more"${openCards.has(item.symbol) ? ' open' : ''}>
-        <summary>评分与更多</summary>
-        <div class="simple-score">${scoreSummary(analysis, dir)}</div>
-        <div class="simple-extra">
-          <span>标记价 <strong>${fmtNumber(analysis.mark_price)}</strong></span>
-          <span>指数价 <strong>${fmtNumber(analysis.index_price)}</strong></span>
-          <span>价差 <strong>${fmtNumber(analysis.mark_index_spread)}</strong></span>
-        </div>
-        <div style="margin-top:10px;text-align:right;">
-          <button data-focus-key="open-order-${item.symbol}"
-                  onclick="window.__openOrderModal('${item.symbol}', ${ticker.price || 0})"
-                  style="padding:6px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:0.85rem;font-weight:600;">
-            📝 记录一笔持仓
-          </button>
-        </div>
-      </details>
+      <div class="simple-hint">点卡片在右侧查看指标与关键价位 →</div>
     </article>`;
 }
 

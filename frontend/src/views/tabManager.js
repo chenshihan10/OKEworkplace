@@ -85,6 +85,9 @@ export function switchTab(tabName) {
   if (tabName === 'account' && typeof window.__okeRefreshAccount === 'function') {
     window.__okeRefreshAccount();
   }
+
+  // 通知 IDE 外壳同步顶部标签条与右侧详情
+  window.dispatchEvent(new CustomEvent('oke:tabchange', { detail: { tab: tabName } }));
 }
 
 // 挂载到 window 供 HTML onclick 调用

@@ -18,6 +18,8 @@ import { refreshAccount } from './stores/accountStore.js';
 import { renderAccount } from './render/AccountCard.js';
 import { refreshOrders, getRiskSettings, fetchRiskSettings, saveRiskSettings } from './stores/orderStore.js';
 import { initTabs, switchTab } from './views/tabManager.js';
+import { initShell, renderDetailPanel } from './views/shellView.js';
+import { initWindowBridge } from './views/windowBridge.js';
 import { initCredentials } from './views/CredentialView.js';
 
 const CONFIG = {
@@ -52,6 +54,9 @@ function syncModeUi(mode) {
   const activeName = activeContent && activeContent.id ? activeContent.id.replace('tab-', '') : 'overview';
   const activeBtn = document.querySelector(`.tab[data-tab="${activeName}"]`);
   if (!activeBtn || activeBtn.offsetParent === null) switchTab('overview');
+
+  // 通知 IDE 外壳更新顶部标签条与右侧详情
+  window.dispatchEvent(new Event('oke:modechange'));
 }
 
 function initUiMode() {
@@ -197,6 +202,7 @@ function renderSnapshot(data) {
   renderMarketCards(items, prices, signals, getMtfItems());
   renderSignals(signals);
   renderWatchlist(items, prices, signals);
+  renderDetailPanel();
 }
 
 // 顶部轻提示：5 秒自动消失，不打断操作
@@ -876,6 +882,10 @@ function init() {
   initTabs();
   // 恢复简单 / 专业视图（在 Tab 恢复之后执行，必要时回到概览）
   initUiMode();
+  // IDE 外壳：左侧导航、顶部标签条、右侧详情面板
+  initShell();
+  // 窗口控制桥接：pywebview / Electron 共用同一套按钮
+  initWindowBridge();
 
   // 多周期：后端 60 秒一轮，前端 10 秒轮询只读缓存
   const refreshMtfView = () => refreshMtf().then(() => {

@@ -55,7 +55,7 @@ export function renderSignals(signalsBySymbol) {
     const riskText = riskLabels[analysis.risk] || analysis.risk || "-";
 
     return `
-      <div class="signal-item ${dir.toLowerCase()}">
+      <div class="signal-item ${dir.toLowerCase()}" data-select-symbol="${signal.symbol}">
         <div class="signal-header">
           <strong>${signal.symbol}</strong>
           <span class="recommendation" style="color:${sc};">
