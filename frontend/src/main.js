@@ -18,7 +18,7 @@ import { refreshAccount } from './stores/accountStore.js';
 import { renderAccount } from './render/AccountCard.js';
 import { refreshOrders, getRiskSettings, fetchRiskSettings, saveRiskSettings } from './stores/orderStore.js';
 import { initTabs, switchTab } from './views/tabManager.js';
-import { initShell, renderDetailPanel } from './views/shellView.js';
+import { initShell, renderDetailPanel, renderCoinTabs } from './views/shellView.js';
 import { initWindowBridge } from './views/windowBridge.js';
 import { initCredentials } from './views/CredentialView.js';
 
@@ -202,6 +202,7 @@ function renderSnapshot(data) {
   renderMarketCards(items, prices, signals, getMtfItems());
   renderSignals(signals);
   renderWatchlist(items, prices, signals);
+  renderCoinTabs(items);
   renderDetailPanel();
 }
 

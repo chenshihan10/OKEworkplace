@@ -1673,24 +1673,151 @@
       border-bottom-color: transparent;
     }
 
-    .ide-nav-foot {
+    /* ---------- 简单模式：币种标签条 ---------- */
+    .ide-coinbar {
       flex: 0 0 auto;
-      padding: 6px;
-      border-top: 1px solid var(--ide-line-soft);
+      display: flex;
+      align-items: stretch;
+      min-height: 30px;
+      border-bottom: 1px solid var(--ide-line-soft);
+      background: var(--ide-bg);
+      overflow: hidden;
     }
 
-    .ide-nav-action {
-      width: 100%;
+    body[data-mode="simple"] .ide-coinbar {
+      display: flex;
+    }
+
+    .ide-coin-tabs {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: stretch;
+      gap: 1px;
+      padding: 4px 6px 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: thin;
+    }
+
+    .ide-coin-tab {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      max-width: 180px;
+      border: 1px solid transparent;
+      border-bottom: none;
+      background: transparent;
+    }
+
+    .ide-coin-name {
+      max-width: 150px;
+      padding: 3px 2px 3px 8px;
+      background: transparent;
+      border: none;
+      color: var(--ide-muted);
+      font-size: 11px;
+      line-height: 1.4;
+      cursor: pointer;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ide-coin-tab:hover .ide-coin-name {
+      color: var(--ide-text-strong);
+    }
+
+    .ide-coin-tab.active {
+      background: var(--ide-panel);
+      border-color: var(--ide-line);
+    }
+
+    .ide-coin-tab.active .ide-coin-name {
+      color: var(--ide-text-strong);
+    }
+
+    .ide-coin-del {
+      width: 16px;
+      height: 20px;
+      padding: 0;
+      background: transparent;
+      border: none;
+      color: var(--ide-dim);
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .ide-coin-del:hover {
+      color: #ef4444;
+    }
+
+    .ide-coin-empty {
+      padding: 6px 4px;
+      color: var(--ide-dim);
+      font-size: 10px;
+      white-space: nowrap;
+    }
+
+    .ide-coin-add-toggle {
+      flex: 0 0 30px;
+      background: transparent;
+      border: none;
+      border-left: 1px solid var(--ide-line-soft);
+      color: var(--ide-muted);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .ide-coin-add-toggle:hover {
+      background: #141a22;
+      color: var(--ide-accent);
+    }
+
+    .ide-coin-add-panel {
+      flex: 0 0 auto;
+      display: none;
+      gap: 6px;
       padding: 6px 8px;
+      border-bottom: 1px solid var(--ide-line-soft);
+      background: var(--ide-panel);
+    }
+
+    body[data-mode="simple"] .ide-coin-add-panel:not([hidden]) {
+      display: flex;
+    }
+
+    body[data-mode="simple"] .ide-coin-add-panel[hidden] {
+      display: none;
+    }
+
+    .ide-coin-add-panel input {
+      flex: 1;
+      min-width: 0;
+      background: #0b0e14;
+      border: 1px solid var(--ide-line);
+      color: var(--ide-text);
+      font-size: 11px;
+      padding: 4px 6px;
+      outline: none;
+    }
+
+    .ide-coin-add-panel input:focus {
+      border-color: var(--ide-accent);
+    }
+
+    .ide-coin-add-panel button {
       background: transparent;
       border: 1px solid var(--ide-line);
       color: var(--ide-muted);
       font-size: 11px;
+      padding: 4px 10px;
       cursor: pointer;
-      text-align: left;
     }
 
-    .ide-nav-action:hover {
+    .ide-coin-add-panel button:hover {
       border-color: var(--ide-accent);
       color: var(--ide-text-strong);
     }
@@ -1706,8 +1833,7 @@
     }
 
     body[data-nav="collapsed"] .ide-nav-title,
-    body[data-nav="collapsed"] .ide-mode-chip,
-    body[data-nav="collapsed"] .ide-nav-action {
+    body[data-nav="collapsed"] .ide-mode-chip {
       display: none;
     }
 
@@ -1850,16 +1976,52 @@
       scrollbar-width: thin;
     }
 
-    body[data-inspector="hidden"] .ide-body {
-      grid-template-columns: 196px minmax(0, 1fr) 0;
+    /* 收起后保留一条可见的展开轨，避免找不到入口 */
+    .ide-inspector-expand {
+      display: none;
+      flex: 1;
+      width: 100%;
+      padding: 8px 0;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      background: transparent;
+      border: none;
+      color: var(--ide-muted);
+      cursor: pointer;
     }
 
-    body[data-inspector="hidden"] .ide-inspector {
+    .ide-inspector-expand .expand-glyph {
+      font-size: 13px;
+      line-height: 1;
+    }
+
+    .ide-inspector-expand .label {
+      writing-mode: vertical-rl;
+      letter-spacing: 0.12em;
+      font-size: 10px;
+    }
+
+    .ide-inspector-expand:hover {
+      background: #141a22;
+      color: var(--ide-accent);
+    }
+
+    body[data-inspector="hidden"] .ide-inspector-expand {
+      display: flex;
+    }
+
+    body[data-inspector="hidden"] .ide-inspector-head,
+    body[data-inspector="hidden"] .ide-inspector-body {
       display: none;
     }
 
+    body[data-inspector="hidden"] .ide-body {
+      grid-template-columns: 196px minmax(0, 1fr) 30px;
+    }
+
     body[data-nav="collapsed"][data-inspector="hidden"] .ide-body {
-      grid-template-columns: 48px minmax(0, 1fr) 0;
+      grid-template-columns: 48px minmax(0, 1fr) 30px;
     }
 
     /* ---------- 底部状态栏 ---------- */
@@ -2298,11 +2460,36 @@
     }
 
     @media (max-width: 900px) {
-      .ide-body {
+      /* 窄窗口下副页展开时改为浮层；收起时保留 30px 展开轨 */
+      .ide-body,
+      body[data-inspector="hidden"] .ide-body {
         grid-template-columns: 196px minmax(0, 1fr);
       }
 
+      body[data-nav="collapsed"] .ide-body,
+      body[data-nav="collapsed"][data-inspector="hidden"] .ide-body {
+        grid-template-columns: 48px minmax(0, 1fr);
+      }
+
       .ide-inspector {
+        position: fixed;
+        top: 36px;
+        bottom: 22px;
+        right: 0;
+        width: 320px;
+        max-width: 86vw;
+        z-index: 40;
+        border-left: 1px solid var(--ide-line);
+        box-shadow: -10px 0 24px rgba(0, 0, 0, 0.45);
+      }
+
+      body[data-inspector="hidden"] .ide-inspector {
+        width: 30px;
+        box-shadow: none;
+      }
+
+      body[data-inspector="hidden"] .ide-inspector-head,
+      body[data-inspector="hidden"] .ide-inspector-body {
         display: none;
       }
     }
@@ -2357,10 +2544,6 @@
           <button class="tab" data-tab="research" data-short="研">研究</button>
           <button class="tab" data-tab="watchlist" data-short="币">币种列表</button>
         </div>
-
-        <div class="ide-nav-foot">
-          <button type="button" class="ide-nav-action" data-inspector-toggle>详情面板</button>
-        </div>
       </aside>
 
       <!-- 中间工作区 -->
@@ -2368,6 +2551,18 @@
         <div class="ide-tabbar">
           <div class="ide-tabbar-tabs" data-ide-tabbar></div>
           <div class="ide-tabbar-right" data-ide-mode-label>简单</div>
+        </div>
+
+        <!-- 简单模式：币种标签条（横向滚动，与专业视图共用同一份自选数据） -->
+        <div class="ide-coinbar simple-only" data-coinbar>
+          <div class="ide-coin-tabs" data-coin-tabs></div>
+          <button type="button" class="ide-coin-add-toggle" data-coin-add-toggle title="添加币种">＋</button>
+        </div>
+        <div class="ide-coin-add-panel simple-only" data-coin-add-panel hidden>
+          <input type="text" data-coin-input list="coin-options"
+                 placeholder="搜索或输入币种，如 SOL-USDT" autocomplete="off">
+          <button type="button" data-coin-add>添加</button>
+          <datalist id="coin-options" data-coin-options></datalist>
         </div>
 
         <main class="ide-content">
@@ -2453,6 +2648,8 @@
           <span class="ide-panel-title">币种详情</span>
           <button type="button" class="ide-icon-btn" data-inspector-close title="收起详情面板">›</button>
         </div>
+        <button type="button" class="ide-inspector-expand" data-inspector-toggle
+                title="展开详情面板" aria-pressed="false"><span class="expand-glyph">‹</span><span class="label">币种详情</span></button>
         <div class="ide-inspector-body" data-inspector-body></div>
       </aside>
     </div>

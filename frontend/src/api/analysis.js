@@ -12,13 +12,18 @@ export async function fetchAnalysis(symbol) {
 let availableCoins = [];
 let selectedCoin = null;
 
+export async function fetchAvailableCoins() {
+  if (availableCoins.length > 0) return availableCoins;
+  const resp = await fetch(`${apiBase}/api/coins/available`);
+  if (!resp.ok) throw new Error(await resp.text());
+  availableCoins = await resp.json();
+  return availableCoins;
+}
+
 export async function loadAvailableCoins() {
-  if (availableCoins.length > 0) { renderDropdown(availableCoins); return; }
   try {
-    const resp = await fetch(`${apiBase}/api/coins/available`);
-    if (!resp.ok) throw new Error(await resp.text());
-    availableCoins = await resp.json();
-    renderDropdown(availableCoins);
+    const coins = await fetchAvailableCoins();
+    renderDropdown(coins);
   } catch (e) {
     console.warn("加载可用币种失败:", e);
   }
@@ -59,18 +64,28 @@ export function selectCoin(symbol) {
   if (dd) dd.classList.remove("show");
 }
 
+export async function addCoin(symbol, timeframe = "15m") {
+  const cleanSymbol = String(symbol || "").replace("-SWAP", "").trim().toUpperCase();
+  if (!cleanSymbol) throw new Error("请选择或输入币种");
+  const resp = await fetch(`${apiBase}/api/coins`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ symbol: cleanSymbol, alias: cleanSymbol, timeframe }),
+  });
+  if (!resp.ok) throw new Error(await resp.text());
+  return cleanSymbol;
+}
+
+export async function deleteCoin(symbol) {
+  const resp = await fetch(`${apiBase}/api/coins/${encodeURIComponent(symbol)}`, { method: "DELETE" });
+  if (!resp.ok) throw new Error(await resp.text());
+}
+
 export async function addCoinFromSearch() {
   const symbol = selectedCoin || document.getElementById("new-coin-search").value.trim().toUpperCase();
   if (!symbol) { alert("请选择或输入币种"); return; }
-  // 移除 -SWAP 后缀（如果用户输入了完整 instId）
-  const cleanSymbol = symbol.replace("-SWAP", "");
   try {
-    const resp = await fetch(`${apiBase}/api/coins`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ symbol: cleanSymbol, alias: cleanSymbol, timeframe: "15m" }),
-    });
-    if (!resp.ok) throw new Error(await resp.text());
+    await addCoin(symbol);
     document.getElementById("new-coin-search").value = "";
     selectedCoin = null;
     const dd = document.getElementById("coin-dropdown");
@@ -85,8 +100,7 @@ export async function addCoinFromSearch() {
 export async function removeCoin(symbol) {
   if (!confirm(`确定删除 ${symbol}？`)) return;
   try {
-    const resp = await fetch(`${apiBase}/api/coins/${symbol}`, { method: "DELETE" });
-    if (!resp.ok) throw new Error(await resp.text());
+    await deleteCoin(symbol);
     if (typeof refresh === "function") refresh();
   } catch (e) {
     alert("删除失败: " + e.message);
