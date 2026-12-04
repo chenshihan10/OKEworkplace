@@ -950,8 +950,10 @@ function init() {
   setInterval(refreshResearchView, 60000);
   
   // 关闭时通知后端（热刷新/手动刷新时不通知，否则会把后端一起关掉）
+  // 只在 pywebview 外壳下发送：Electron 由壳的关闭流程结束后端，页面刷新/外部跳转不能触发退出
   window.addEventListener('beforeunload', function() {
     if (window.__okeReloading) return;
+    if (!window.pywebview) return;
     const token = window.__OKE_TOKEN || '';
     navigator.sendBeacon(`${apiBase}/api/shutdown?token=${encodeURIComponent(token)}`, '{}');
   });
