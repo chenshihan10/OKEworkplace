@@ -228,7 +228,10 @@ class CredentialService:
         self.root = Path(root) if root else resolve_credentials_root()
         # 首次引导标记跟随「本次安装」而不是运行数据：重装后数据可能保留，
         # 但程序目录会被卸载/覆盖，因此以程序目录作为安装边界。
-        self.install_root = Path(install_root) if install_root else app_dir()
+        # Electron sidecar 位于 resources/backend，会被升级整体替换，因此由桌面壳
+        # 通过 OKE_INSTALL_ROOT 指定真正的安装根目录，标记落到安装根目录下。
+        install_base = install_root or os.getenv("OKE_INSTALL_ROOT") or None
+        self.install_root = Path(install_base) if install_base else app_dir()
         self.cred_dir = self.root / "credentials"
         self.meta_path = self.root / "profiles.json"
         self.prefs_path = self.root / "prefs.json"

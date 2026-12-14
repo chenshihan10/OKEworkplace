@@ -1,0 +1,77 @@
+{
+  "name": "oke-workplace-desktop",
+  "version": "2.6.0",
+  "private": true,
+  "description": "OKEworkplace Electron 桌面外壳",
+  "author": "OKEworkplace",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack:dir": "electron-builder --dir",
+    "pack:nsis": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.oke.workplace",
+    "productName": "OKEworkplace",
+    "buildVersion": "2.6.0.0",
+    "copyright": "Copyright © 2026 OKEworkplace",
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "stale-alert.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist/sidecar/OKEBackend",
+        "to": "backend"
+      },
+      {
+        "from": "../程序图标.ico",
+        "to": "程序图标.ico"
+      },
+      {
+        "from": "../VERSION",
+        "to": "VERSION"
+      }
+    ],
+    "win": {
+      "icon": "../程序图标.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "OKEworkplace_Setup_${version}.${ext}",
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "OKEworkplace",
+      "menuCategory": false,
+      "uninstallDisplayName": "OKEworkplace 2.6.0.0",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "installerIcon": "../程序图标.ico",
+      "uninstallerIcon": "../程序图标.ico",
+      "installerHeaderIcon": "../程序图标.ico",
+      "include": "../installer/electron-migrate.nsh"
+    }
+  }
+}

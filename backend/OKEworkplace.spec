@@ -1,4 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
+# LEGACY：2.5.3 及更早的 pywebview 壳打包清单，保留用于回滚。
+# Electron 正式版 sidecar 请使用 backend/OKEBackend.spec。
 from pathlib import Path as _Path
 from PyInstaller.utils.hooks import collect_data_files
 

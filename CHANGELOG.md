@@ -6,6 +6,25 @@
 - 「影响界面」列的是这次改动能在程序里看到的地方。
 - 「需要重新打包」指是否需要重新出 exe 发行包（只改文档/测试的版本不需要）。
 
+## [2.6.0.0] - 2026-12-04
+
+- 桌面外壳切换为 Electron：主进程拉起 `OKEBackend` sidecar，健康检查通过后显示无边框窗口；
+  单实例、托盘、关闭三选项、后端异常重启、刷新不关后端、退出清理 sidecar 均由 Electron 壳负责。
+- 正式安装包改为 electron-builder + NSIS：按当前用户安装到 `%LOCALAPPDATA%\Programs\OKEworkplace`，
+  不需要管理员权限；图标、快捷方式沿用 `程序图标.ico` 与旧版习惯。
+- 迁移 2.5.3 Inno 安装：安装时删除旧卸载项、旧开始菜单目录和旧桌面快捷方式，避免控制面板出现
+  两个 OKEworkplace；记录旧安装目录并把 `.first_run_done` 复制到新安装目录，升级后不重复弹授权。
+  旧安装目录保留作为回滚路径，旧卸载器已从控制面板移除，不会误删新程序。
+- 卸载时询问是否删除运行数据，默认保留；静默卸载一律保留。数据目录仍以 `settings.json` /
+  `OKE_DATA_DIR` 为准。
+- 打包版 userData 固定为 `%APPDATA%\OKEworkplace`，与开发态 `oke-workplace-desktop` 分开，
+  避免单实例锁互相干扰。
+- pywebview 壳（`entry_exe.py`、`OKEworkplace.spec`、`OKEworkplace.iss`、`windowBridge.js` 的
+  pywebview 分支）标为 legacy，暂不删除，等新版安装验证完成后清理。
+
+- 影响界面：窗口外壳、标题栏、托盘、关闭确认、安装/卸载流程。
+- 需要重新打包：是。
+
 ## [2.5.3] - 2026-12-01
 
 - 能力边界与文档：免责声明补充「不托管资金 / 不构成投资建议」；README 按当前界面重写，

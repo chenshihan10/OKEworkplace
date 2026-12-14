@@ -1,4 +1,9 @@
-﻿"""PyInstaller EXE entry point - starts server and opens GUI window with tray icon"""
+﻿"""PyInstaller EXE entry point - starts server and opens GUI window with tray icon
+
+LEGACY：这是 2.5.3 及更早版本的 pywebview 桌面壳入口，默认启动已切到
+desktop/（Electron）。本文件与 OKEworkplace.spec 暂时保留，用于已安装正式版的
+回滚和对照验证；等 Electron 正式包替换安装版后再清理。
+"""
 import sys
 import os
 import io

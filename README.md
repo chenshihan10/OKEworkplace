@@ -6,7 +6,7 @@
 > 交易仍由使用者在 OKX 手动完成；程序只提供结构化的判断依据与风险提示。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-2.5.3-3b82f6">
+  <img alt="version" src="https://img.shields.io/badge/version-2.6.0.0-3b82f6">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20local-10b981">
   <img alt="data" src="https://img.shields.io/badge/data-OKX%20public%20market-0ea5e9">
   <img alt="mode" src="https://img.shields.io/badge/mode-analysis%20only-f59e0b">
@@ -17,7 +17,8 @@
 ## 安装与首次启动
 
 - 系统：Windows 10 / 11 64 位；无需单独安装 Python。
-- 安装包：`OKEworkplace_Setup_2.5.3.exe`，按当前 Windows 用户安装到 `%LOCALAPPDATA%\Programs\OKEworkplace`，不需要管理员权限。
+- 安装包：`OKEworkplace_Setup_2.6.0.exe`（Electron 外壳），按当前 Windows 用户安装到 `%LOCALAPPDATA%\Programs\OKEworkplace`，不需要管理员权限。
+- 从 2.5.3 升级：安装器会删除旧 Inno 卸载项和旧快捷方式，避免控制面板出现两个 OKEworkplace；旧安装目录保留作为回滚路径，`.first_run_done` 会复制到新安装目录，升级后不重复弹授权。
 - 每次安装后首次打开会看到一次「连接交易所」页（重启不再弹出，卸载重装才恢复）：
   - 不接入 API：点「稍后再说」，只用 OKX 公开行情与本地分析（只读模式）。
   - 接入自己的 API：填写 Key / Secret / Passphrase，点「验证并启用」。凭证经 Windows DPAPI 加密后保存在本机，日志里只保留脱敏片段。
@@ -186,10 +187,10 @@
 ## 数据位置与卸载
 
 - 程序：`%LOCALAPPDATA%\Programs\OKEworkplace`
-- 运行数据：`%LOCALAPPDATA%\OKEworkplace\data`（`signals.db`、`user_trades.db`、`watchlist.json`、日志、备份）
+- 运行数据：默认 `%LOCALAPPDATA%\OKEworkplace\data`（`signals.db`、`user_trades.db`、`watchlist.json`、日志、备份）；如果 `settings.json` 里登记过自定义位置（例如旧版沿用 `D:\哈迪斯\OKEworkplace\data`），以登记位置为准。
 - 凭证：`%LOCALAPPDATA%\OKEworkplace\credentials`（DPAPI 密文）
 - 卸载：设置 → 应用 → 已安装的应用 → **OKEworkplace**；或开始菜单 → OKEworkplace → 卸载。
-- 卸载时单独询问是否删除运行数据，默认保留；覆盖安装/升级不会覆盖用户数据。
+- 卸载时单独询问是否删除运行数据，默认保留；静默卸载一律保留。覆盖安装/升级不会覆盖用户数据。
 - 换盘存放：设置 → 关于，点路径后的「更改位置」把数据或凭证迁移到新文件夹（目标须为空且可写，
   校验通过后自动删除旧位置，重启后生效）；诊断包位置可单独更改，导出后提示完整路径。
 
@@ -230,6 +231,19 @@ R 需要入场时的特征快照（ATR、止损参数）。只有新口径产生
 - 密钥不以明文保存，但程序运行期间需要在内存中短暂持有以完成签名请求。
 - 数据与模型存在样本限制，历史表现不代表未来结果；请结合仓位管理与止损纪律使用。
 
+## 开发与打包
+
+- 桌面外壳默认用 Electron（`desktop/`）。开发启动：`cd desktop && npm install && npm start`；需要静默无控制台时双击 `desktop/start-silent.vbs`（或执行 `wscript desktop\start-silent.vbs`）。壳会拉起 `backend/sidecar_main.py` 并等待 `/health` 后显示窗口。
+- 正式打包：先构建后端 sidecar，再构建安装包：
+
+```powershell
+.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean backend\OKEBackend.spec --distpath dist\sidecar --workpath build\sidecar
+cd desktop
+npm run pack:nsis
+```
+
+- pywebview 壳（`backend/entry_exe.py`、`backend/OKEworkplace.spec`、`installer/OKEworkplace.iss`）为 **legacy**，只用于 2.5.3 已安装版回滚；等 Electron 正式包验证完成后再清理。
+
 ## 版本
 
-`2.5.3` · 2026-12
+`2.6.0.0` · 2026-12

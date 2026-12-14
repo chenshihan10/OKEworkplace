@@ -1,5 +1,8 @@
-﻿# OKEworkplace 安装包构建脚本
+﻿# OKEworkplace 安装包构建脚本（LEGACY：2.5.3 及更早的 Inno + pywebview 壳）
 # 用法：powershell -ExecutionPolicy Bypass -File installer\build_installer.ps1
+#
+# 新的 Electron 正式包请用：cd desktop; npm run pack:nsis
+# 本脚本保留用于旧版回滚包与对照验证，等 Electron 正式包替换安装版后再清理。
 #
 # 前提：dist\current 已是当前 VERSION 的 PyInstaller 产物（exe + _internal）。
 

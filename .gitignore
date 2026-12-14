@@ -44,6 +44,9 @@ backend/logs/
 .trae-html-share-packages/
 /*.zip
 
+# 旧版安装包归档（保留本地回滚，不提交大二进制）
+installer/archive/
+
 # Build artifacts
 OKEworkplace.exe
 OKEworkplace_v2.2/

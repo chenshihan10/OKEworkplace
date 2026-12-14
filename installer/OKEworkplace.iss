@@ -1,5 +1,8 @@
 ﻿; OKEworkplace 安装包（Inno Setup 6）
 ;
+; LEGACY：2.5.3 及更早的 pywebview 壳安装脚本，保留用于回滚。
+; Electron 正式包请使用 desktop/package.json 的 electron-builder 配置。
+;
 ; 约定：
 ; - 按用户安装到 %LOCALAPPDATA%\Programs\OKEworkplace，无需管理员权限；
 ; - 只安装程序文件（exe + _internal + 图标），不打包任何运行数据；

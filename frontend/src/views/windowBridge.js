@@ -1,10 +1,10 @@
 /**
  * 桌面外壳桥接层。
  *
- * 页面只调用这里的 minimize / toggleMaximize / close，不关心当前是 pywebview
- * 还是未来的 Electron。Electron preload 只需注入：
- *   window.okeShell = { minimize, toggleMaximize, close }
- * pywebview 下自动使用 window.pywebview.api 暴露的同名方法。
+ * 默认外壳是 Electron（window.okeShell）；下面的 pywebview 分支为 LEGACY，
+ * 只用于已安装的 2.5.3 / 回滚验证，等 Electron 正式包替换安装版后再清理。
+ *
+ * 页面只调用 minimize / toggleMaximize / close，不关心当前是哪套外壳。
  */
 let adapter = null;
 

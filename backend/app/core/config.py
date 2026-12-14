@@ -17,6 +17,11 @@ def _env_candidates() -> list[Path]:
     """
     candidates: list[Path] = []
     if getattr(sys, "frozen", False):
+        # Electron sidecar 的 exe 在 resources/backend，旧习惯的 .env 在安装根目录；
+        # 安装根目录优先，保持 2.5.x 用户把 .env 放在程序目录旁的行为。
+        install_root = os.getenv("OKE_INSTALL_ROOT")
+        if install_root:
+            candidates.append(Path(install_root) / ".env")
         candidates.append(Path(sys.executable).resolve().parent / ".env")
     candidates.append(BASE_DIR / ".env")
     return list(dict.fromkeys(candidates))
